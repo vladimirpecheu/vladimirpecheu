@@ -5,7 +5,7 @@
   var root = document.getElementById("practice");
   if (!root) return;
 
-  var INTRO = "I will ask you questions like the ones on the final. When you miss one, I tell you where to look in the lecture notes. If you are still stuck after trying again, I give you a prompt for your own AI tutor. I never give the answers.";
+  var INTRO = "I will ask you questions like the ones on the final. When you miss one, I tell you where to look in the lecture notes. If you are still stuck after trying again, I give you a prompt for your own AI chatbot (ChatGPT / Claude / Gemini / etc.). I never give the answers.";
   var acked = false, gen = 0, password = "", bank = null, mode = null, queue = [], current = null, busy = false, attempts = [], promptShown = false, lastVerdicts = {}, qRefs = [], exRefs = [], exTries = 0;
   var score = { done: 0, right: 0, streak: 0 };
 
@@ -200,8 +200,8 @@
   }
   function showPrompt(text) {
     var b = bubble();
-    b.appendChild(el("span", "practice-strong", "A prompt for your own AI tutor"));
-    b.appendChild(el("p", "practice-warn", "Copy this prompt into your own ChatGPT or Claude chat to get a step-by-step explanation. Please keep in mind: that chat is not customized to this course. It only knows the textbook named in the prompt, not my lectures or my notation, and it can make mistakes. Check what it tells you against the lecture slides."));
+    b.appendChild(el("span", "practice-strong", "A prompt for your own AI chatbot"));
+    b.appendChild(el("p", "practice-warn", "Copy this prompt into your own AI chatbot (ChatGPT / Claude / Gemini / etc.) to get a step-by-step explanation. Please keep in mind: that chatbot is not customized to this course. It only knows the textbook named in the prompt, not my lectures or my notation, and it can make mistakes. Check what it tells you against the lecture slides."));
     var pre = el("textarea", "practice-prompt"); pre.readOnly = true; pre.value = text; pre.rows = 9;
     var cp = el("button", "practice-btn primary", "Copy the prompt"); cp.type = "button";
     cp.onclick = function () { copyText(text, cp); };
@@ -287,15 +287,15 @@
       if (first) qRefs = topicsOf(r.review);
       if (first) { score.done++; if (verdict === "correct") { score.right++; score.streak++; } else score.streak = 0; updateScore(); }
       if (verdict === "correct") { setBar("done"); return; }
-      if (first) say("Have a look at the slides, then try again here. If you are still stuck after that, I will give you a prompt for your own AI tutor.");
+      if (first) say("Have a look at the slides, then try again here. If you are still stuck after that, I will give you a prompt for your own AI chatbot (ChatGPT / Claude / Gemini / etc.).");
       else if (!promptShown) {
-        // Still not right after looking at the slides: offer the prompt for the student's own AI tutor.
+        // Still not right after looking at the slides: offer the prompt for the student's own AI chatbot.
         promptShown = true;
-        say("Still not right. Here is a prompt you can use with your own AI tutor.");
+        say("Still not right. Here is a prompt you can use with your own AI chatbot (ChatGPT / Claude / Gemini / etc.).");
         var task = q.stem + (q.img ? " (The original question comes with a graph that I cannot paste here. Ask me to describe it if you need it.)" : "")
           + "\n\nMy answers so far, which were not correct:\n- " + attempts.join("\n- ");
         showPrompt(tutorPrompt(task, qRefs, q.ch));
-      } else b.appendChild(el("div", "practice-note", "The AI tutor prompt above is still there if you want it."));
+      } else b.appendChild(el("div", "practice-note", "The prompt above is still there if you want it."));
       setBar("answer");
     }).catch(function (e) {
       if (g !== gen) return;
