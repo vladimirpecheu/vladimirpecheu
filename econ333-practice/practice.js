@@ -7,6 +7,8 @@
 
   var INTRO = "I will ask you questions like the ones on the final. When you miss one, I tell you where to look in the lecture notes. If you are still stuck after trying again, I give you a prompt for your own AI chatbot (ChatGPT / Claude / Gemini / etc.). I never give the answers.";
   var acked = false, gen = 0, password = "", bank = null, mode = null, queue = [], current = null, busy = false, attempts = [], promptShown = false, lastVerdicts = {}, qRefs = [], exRefs = [], exTries = 0;
+  // Picking a question: pick = true when the student chooses questions from the list; results = outcome per question; qNum = number of each question inside its chapter.
+  var pick = false, pickCh = "all", results = {}, qNum = {}, qTotal = {};
   var score = { done: 0, right: 0, streak: 0 };
 
   function el(tag, cls, text) {
@@ -114,8 +116,8 @@
   }
   // "Next question" sits in the bar, to the right of Send.
   function nextBtn(primary) {
-    var b = el("button", "practice-btn practice-next" + (primary ? " primary" : ""), "Next question"); b.type = "button";
-    b.onclick = function () { if (busy) return; setBar(null); next(); };
+    var b = el("button", "practice-btn practice-next" + (primary ? " primary" : ""), pick ? "Question list" : "Next question"); b.type = "button";
+    b.onclick = function () { if (busy) return; setBar(null); if (pick) showList(); else next(); };
     return b;
   }
   function lockBar(on) { bar.querySelectorAll("textarea, button").forEach(function (x) { x.disabled = on; }); }
@@ -125,6 +127,8 @@
     password = pw || ""; busy = true;
     api("/api/bank").then(function (b) {
       bank = b; if (password) store("econ333pw", password);
+      qNum = {}; qTotal = {};
+      (bank.mcq || []).forEach(function (q) { qTotal[q.ch] = (qTotal[q.ch] || 0) + 1; qNum[q.id] = qTotal[q.ch]; });
       log.textContent = ""; menuBtn.hidden = false;
       gate();
     }).catch(function (e) {
@@ -215,7 +219,7 @@
   }
 
   function menu() {
-    setBar(null); current = null;
+    setBar(null); current = null; pick = false;
     say("What do you want to practice?");
     choices([["MCQ", function () { pickChapter("mcq"); }, true]]);
     var written = el("button", "practice-btn", "Written Questions"); written.type = "button"; written.disabled = true;
@@ -226,7 +230,7 @@
     if (!bank) return;
     gen++; busy = false;
     if (!acked) { setBar(null); log.textContent = ""; gate(); return; }
-    setBar(null); current = null; queue = []; attempts = []; qRefs = []; lastVerdicts = {}; exRefs = []; exTries = 0;
+    setBar(null); current = null; queue = []; attempts = []; qRefs = []; lastVerdicts = {}; exRefs = []; exTries = 0; pick = false; results = {};
     score = { done: 0, right: 0, streak: 0 }; updateScore();
     log.textContent = "";
     say(INTRO);
@@ -249,10 +253,48 @@
 
   function start(ch, silent) {
     if (!silent) me(ch === "all" ? "All chapters" : "Chapter " + ch);
-    var items = mode === "mcq" ? bank.mcq : bank.exercises;
-    queue = items.filter(function (x) { return ch === "all" || String(x.ch) === ch; });
-    if (mode === "mcq") shuffle(queue);
-    next();
+    if (mode !== "mcq") {
+      pick = false;
+      queue = bank.exercises.filter(function (x) { return ch === "all" || String(x.ch) === ch; });
+      next(); return;
+    }
+    pickCh = ch;
+    say("Do you want the questions in random order, or do you want to pick a question yourself?");
+    choices([
+      ["Random order", function () { me("Random order"); startRandom(); }, true],
+      ["Pick a question", function () { me("Pick a question"); pick = true; showList(); }]
+    ]);
+  }
+  // The questions of the chosen chapter (or of all chapters), in the order of the bank.
+  function inSet() { return bank.mcq.filter(function (x) { return pickCh === "all" || String(x.ch) === pickCh; }); }
+  function startRandom() { pick = false; queue = shuffle(inSet()); next(); }
+  function excerpt(t) { t = String(t).replace(/\s+/g, " ").trim(); return t.length > 120 ? t.slice(0, 117).replace(/\s+\S*$/, "") + "\u2026" : t; }
+  // The list of questions to pick from, with the outcome of the ones already tried.
+  function showList() {
+    setBar(null); current = null;
+    var b = bubble("practice-listbox");
+    b.appendChild(el("span", "practice-strong", "Pick a question"));
+    var box = el("div", "practice-list"), lastCh = null;
+    var lock = function () { b.querySelectorAll("button").forEach(function (x) { x.disabled = true; }); };
+    inSet().forEach(function (q) {
+      if (pickCh === "all" && q.ch !== lastCh) { box.appendChild(el("div", "practice-list-ch", "Chapter " + q.ch + ", " + bank.chapters[q.ch])); lastCh = q.ch; }
+      var r = results[q.id];
+      var row = el("button", "practice-list-row" + (r ? " " + r : "")); row.type = "button"; row.title = q.stem;
+      row.appendChild(el("span", "practice-list-n", String(qNum[q.id])));
+      row.appendChild(el("span", "practice-list-t", excerpt(q.stem)));
+      if (r) row.appendChild(el("span", "practice-list-s", r === "ok" ? "Correct" : r === "later" ? "Correct after a retry" : "Not correct yet"));
+      row.onclick = function () { lock(); me("Question " + qNum[q.id] + (pickCh === "all" ? " of Chapter " + q.ch : "")); current = q; ask(q); };
+      box.appendChild(row);
+    });
+    b.appendChild(box);
+    var foot = el("div", "practice-list-foot");
+    var rnd = el("button", "practice-btn", "Random order instead"); rnd.type = "button";
+    rnd.onclick = function () { lock(); me("Random order"); startRandom(); };
+    var chg = el("button", "practice-btn", "Change chapter"); chg.type = "button";
+    chg.onclick = function () { lock(); me("Change chapter"); menu(); };
+    foot.append(rnd, chg); b.appendChild(foot);
+    // Show the top of the list, not its end.
+    var row0 = b.parentNode; log.scrollTop += row0.getBoundingClientRect().top - log.getBoundingClientRect().top - 8;
   }
 
   function next() {
@@ -264,7 +306,7 @@
   function ask(q) {
     attempts = []; promptShown = false;
     var b = bubble();
-    b.appendChild(el("span", "practice-tag", "Chapter " + q.ch + ", " + bank.chapters[q.ch]));
+    b.appendChild(el("span", "practice-tag", "Chapter " + q.ch + ", " + bank.chapters[q.ch] + (qNum[q.id] ? ", question " + qNum[q.id] + " of " + qTotal[q.ch] : "")));
     b.appendChild(document.createTextNode(q.stem));
     if (q.img) { var im = el("img"); im.src = IMG + q.img; im.alt = "Graph for this question"; im.onload = scrollDown; b.appendChild(im); }
     setBar("answer");
@@ -285,6 +327,7 @@
       b.appendChild(el("span", "practice-strong", verdict === "correct" ? "Your answer is correct." : verdict === "partly" ? "Your answer is only partially correct." : "Your answer is not correct."));
       if (first || verdict === "correct") b.appendChild(review(r.review, verdict === "correct" ? "Covered in:" : "Where to review:"));
       if (first) qRefs = topicsOf(r.review);
+      results[q.id] = verdict === "correct" ? (first ? "ok" : "later") : "miss";
       if (first) { score.done++; if (verdict === "correct") { score.right++; score.streak++; } else score.streak = 0; updateScore(); }
       if (verdict === "correct") { setBar("done"); return; }
       if (first) say("Have a look at the slides, then try again here. If you are still stuck after that, I will give you a prompt for your own AI chatbot (ChatGPT / Claude / Gemini / etc.).");

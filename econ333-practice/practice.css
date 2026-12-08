@@ -49,3 +49,24 @@
   .practice-bar { padding: 0.6rem; gap: 0.4rem; }
   .practice-bar .practice-btn { padding: 0.35rem 0.55rem; font-size: 0.9rem; }
 }
+
+/* Question list (pick a question) */
+.practice-bubble.practice-listbox { max-width: 100%; width: 100%; white-space: normal; }
+.practice-list { border: 1px solid var(--rule); background: #fff; margin: 0.4rem 0 0.6rem; }
+.practice-list-ch { font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; padding: 0.55rem 0.7rem 0.3rem; border-top: 1px solid var(--rule); background: var(--paper); }
+.practice-list-ch:first-child { border-top: 0; }
+.practice-list-row { appearance: none; display: flex; gap: 0.7rem; align-items: baseline; width: 100%; text-align: left; font: inherit; font-size: 0.95rem; line-height: 1.4; color: var(--ink); background: #fff; border: 0; border-top: 1px solid var(--rule); padding: 0.45rem 0.7rem; cursor: pointer; }
+.practice-list-row:first-child { border-top: 0; }
+.practice-list-row:hover:not(:disabled) { background: var(--paper); }
+.practice-list-row:disabled { cursor: default; opacity: 0.55; }
+.practice-list-n { flex: 0 0 1.6rem; font-weight: 700; text-align: right; }
+.practice-list-t { flex: 1 1 auto; min-width: 0; }
+.practice-list-s { flex: 0 0 auto; font-size: 0.8rem; font-weight: 700; white-space: nowrap; }
+.practice-list-row.ok .practice-list-s { color: #2E7D4F; }
+.practice-list-row.later .practice-list-s { color: #A56A00; }
+.practice-list-row.miss .practice-list-s { color: #A3242B; }
+.practice-list-foot { display: flex; flex-wrap: wrap; gap: 0.45rem; }
+@media (max-width: 520px) {
+  .practice-list-row { display: grid; grid-template-columns: 1.4rem 1fr; gap: 0.1rem 0.5rem; padding: 0.45rem 0.55rem; }
+  .practice-list-s { grid-column: 2; }
+}
