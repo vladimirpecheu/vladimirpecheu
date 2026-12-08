@@ -79,7 +79,7 @@
     if (e.code === "budget_reached") return "Today's practice budget is used up. The practice reopens tomorrow.";
     if (e.code === "rate_limited") return "That was a lot of answers in a short time. Wait a minute and try again.";
     if (e.status === 401) return "The password was not accepted. Reload the page and enter it again.";
-    return "Something went wrong. Try again in a minute.";
+    return "Something went wrong (" + (e.code || (e.status ? "http " + e.status : "no connection")) + "). Try sending it again in a minute.";
   }
 
   function setBar(kind) {
