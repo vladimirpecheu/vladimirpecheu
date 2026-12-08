@@ -27,6 +27,7 @@
   var scoreEl = el("span", "", "");
   var menuBtn = el("button", "", "Reset"); menuBtn.type = "button"; menuBtn.hidden = true;
   status.append(scoreEl, menuBtn);
+  status.style.display = "none";   // the top strip (score, Reset) appears once the student has started
   var log = el("div", "practice-log");
   var bar = el("div", "practice-bar");
   root.append(status, log, bar);
@@ -126,22 +127,34 @@
   }
   function lockBar(on) { bar.querySelectorAll("textarea, button").forEach(function (x) { x.disabled = on; }); }
 
+  // What the page shows first: one button. The disclaimer comes after it, and the questions are only fetched after that.
+  function welcome() {
+    setBar(null); log.textContent = "";
+    var wrap = el("div", "practice-choices");
+    var b = el("button", "practice-btn primary", "Start practicing"); b.type = "button";
+    b.onclick = function () { log.textContent = ""; gate(); };
+    wrap.appendChild(b); log.appendChild(wrap);
+  }
   function login(pw) {
     if (busy) return;
     password = pw || ""; busy = true;
+    log.textContent = ""; say("Loading the questions...");
     api("/api/bank").then(function (b) {
       bank = b; if (password) store("econ333pw", password);
       qNum = {}; qTotal = {};
       (bank.mcq || []).forEach(function (q) { qTotal[q.ch] = (qTotal[q.ch] || 0) + 1; qNum[q.id] = qTotal[q.ch]; rollVariant(q); });
-      log.textContent = ""; menuBtn.hidden = false;
-      gate();
+      log.textContent = ""; setBar(null); status.style.display = ""; menuBtn.hidden = false;
+      say(INTRO);
+      menu();
     }).catch(function (e) {
+      log.textContent = "";
       if (e.status === 401) {
         if (password) say("Wrong password.");
         else say("Enter the class password to start.");
         setBar("login");
       } else {
         say("Cannot reach the server. Try again in a minute.");
+        choices([["Try again", function () { login(password); }, true]]);
       }
     }).then(function () { busy = false; });
   }
@@ -153,14 +166,13 @@
     b.appendChild(document.createTextNode("Some of the short questions here are adapted from the actual questions you will see on the final exam. They are included to guide your preparation as well as possible."));
     var label = el("label", "practice-check"), box = el("input"); box.type = "checkbox";
     label.append(box, document.createTextNode(" I understand and acknowledge this."));
-    var go = el("button", "practice-btn primary", "Start practicing"); go.type = "button"; go.disabled = true;
+    var go = el("button", "practice-btn primary", "Continue"); go.type = "button"; go.disabled = true;
     box.onchange = function () { go.disabled = !box.checked; };
     go.onclick = function () {
       if (!box.checked) return;
       box.disabled = true; go.disabled = true;
       acked = true;
-      say(INTRO);
-      menu();
+      login(store("econ333pw") || "");
     };
     var row = el("div", "practice-gate"); row.append(label, go); b.appendChild(row);
   }
@@ -466,5 +478,5 @@
     });
   }
 
-  login(store("econ333pw") || "");
+  welcome();
 })();

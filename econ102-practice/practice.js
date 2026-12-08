@@ -60,11 +60,12 @@
   var scoreEl = el("span", "", "");
   var resetBtn = el("button", "", "Reset"); resetBtn.type = "button"; resetBtn.hidden = true;
   // Pressing Reset with some progress asks first, in the strip itself.
-  var confirmEl = el("span", "practice-confirm"); confirmEl.hidden = true;
+  var confirmEl = el("span", "practice-confirm"); confirmEl.style.cssText = "display:none;flex-wrap:wrap;align-items:baseline;gap:0.2rem 1.1rem;width:100%";
   var confirmYes = el("button", "", "Reset now"); confirmYes.type = "button";
   var confirmNo = el("button", "", "Cancel"); confirmNo.type = "button";
-  confirmEl.append(el("span", "", "Reset clears your progress and reopens every question."), confirmYes, confirmNo);
-  status.append(scoreEl, resetBtn, confirmEl); status.hidden = true;   // the top strip (progress, Reset) appears once the student has started
+  var confirmText = el("span", "", "Reset clears your progress and reopens every question."); confirmText.style.cssText = "flex:1 1 14rem;color:var(--ink)";
+  confirmEl.append(confirmText, confirmYes, confirmNo);
+  status.append(scoreEl, resetBtn, confirmEl); status.style.display = "none";   // the top strip (progress, Reset) appears once the student has started
   var log = el("div", "practice-log"); log.setAttribute("role", "log"); log.setAttribute("aria-label", "Practice questions and feedback");
   var bar = el("div", "practice-bar practice-bar-right"); bar.hidden = true;
   root.append(status, log, bar);
@@ -187,7 +188,7 @@
     var row = el("div", "practice-gate"); row.append(label, go); b.appendChild(row);
   }
   function begin(back) {
-    status.hidden = false; resetBtn.hidden = false; save();
+    status.style.display = ""; resetBtn.hidden = false; save();
     log.textContent = "";
     if (back) { var t = tally("all"); say("Your progress on this page was kept" + (t.done ? ": " + t.done + " of " + t.total + " questions done" : "") + ". Use Reset (top right) to start over with new numbers."); }
     else say(INTRO);
@@ -206,7 +207,7 @@
     gen++; busy = false; state = {}; queue = []; current = null; pick = false; assignVersions(); save();
     log.textContent = ""; say(INTRO); chooseSet(); log.scrollTop = 0;
   }
-  function askReset(on) { confirmEl.hidden = !on; scoreEl.hidden = on; resetBtn.hidden = on; }
+  function askReset(on) { confirmEl.style.display = on ? "flex" : "none"; scoreEl.hidden = on; resetBtn.hidden = on; }
   resetBtn.onclick = function () { if (hasProgress()) askReset(true); else reset(); };
   confirmYes.onclick = function () { askReset(false); reset(); };
   confirmNo.onclick = function () { askReset(false); };
