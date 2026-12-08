@@ -9,6 +9,10 @@
   var acked = false, gen = 0, password = "", bank = null, mode = null, queue = [], current = null, busy = false, attempts = [], promptShown = false, lastVerdicts = {}, qRefs = [], exRefs = [], exTries = 0;
   // Picking a question: pick = true when the student chooses questions from the list; results = outcome per question; qNum = number of each question inside its chapter.
   var pick = false, pickCh = "all", results = {}, qNum = {}, qTotal = {};
+  // Questions with numbers can have several variants (same question, other round numbers): qVar = the variant shown next for each of them.
+  var qVar = {};
+  function rollVariant(q) { if (!q.variants) return; var n = q.variants.length, v = Math.floor(Math.random() * n); if (n > 1 && v === qVar[q.id]) v = (v + 1 + Math.floor(Math.random() * (n - 1))) % n; qVar[q.id] = v; }
+  function stemOf(q) { return q.variants ? q.variants[qVar[q.id] || 0] : q.stem; }
   var score = { done: 0, right: 0, streak: 0 };
 
   function el(tag, cls, text) {
@@ -128,7 +132,7 @@
     api("/api/bank").then(function (b) {
       bank = b; if (password) store("econ333pw", password);
       qNum = {}; qTotal = {};
-      (bank.mcq || []).forEach(function (q) { qTotal[q.ch] = (qTotal[q.ch] || 0) + 1; qNum[q.id] = qTotal[q.ch]; });
+      (bank.mcq || []).forEach(function (q) { qTotal[q.ch] = (qTotal[q.ch] || 0) + 1; qNum[q.id] = qTotal[q.ch]; rollVariant(q); });
       log.textContent = ""; menuBtn.hidden = false;
       gate();
     }).catch(function (e) {
@@ -279,9 +283,9 @@
     inSet().forEach(function (q) {
       if (pickCh === "all" && q.ch !== lastCh) { box.appendChild(el("div", "practice-list-ch", "Chapter " + q.ch + ", " + bank.chapters[q.ch])); lastCh = q.ch; }
       var r = results[q.id];
-      var row = el("button", "practice-list-row" + (r ? " " + r : "")); row.type = "button"; row.title = q.stem;
+      var row = el("button", "practice-list-row" + (r ? " " + r : "")); row.type = "button"; row.title = stemOf(q);
       row.appendChild(el("span", "practice-list-n", String(qNum[q.id])));
-      row.appendChild(el("span", "practice-list-t", excerpt(q.stem)));
+      row.appendChild(el("span", "practice-list-t", excerpt(stemOf(q))));
       if (r) row.appendChild(el("span", "practice-list-s", r === "ok" ? "Correct" : r === "later" ? "Correct after a retry" : "Not correct yet"));
       row.onclick = function () { lock(); me("Question " + qNum[q.id] + (pickCh === "all" ? " of Chapter " + q.ch : "")); current = q; ask(q); };
       box.appendChild(row);
@@ -307,7 +311,9 @@
     attempts = []; promptShown = false;
     var b = bubble();
     b.appendChild(el("span", "practice-tag", "Chapter " + q.ch + ", " + bank.chapters[q.ch] + (qNum[q.id] ? ", question " + qNum[q.id] + " of " + qTotal[q.ch] : "")));
-    b.appendChild(document.createTextNode(q.stem));
+    // Remember which wording is on screen for this try, then draw other numbers for the next time the question comes up.
+    q._stem = stemOf(q); q._v = q.variants ? (qVar[q.id] || 0) : undefined; rollVariant(q);
+    b.appendChild(document.createTextNode(q._stem));
     if (q.img) { var im = el("img"); im.src = IMG + q.img; im.alt = "Graph for this question"; im.onload = scrollDown; b.appendChild(im); }
     setBar("answer");
   }
@@ -318,7 +324,7 @@
     me(text); ta.value = ""; busy = true; lockBar(true);
     var w = wait();
     var q = current, first = attempts.length === 0, g = gen;
-    api("/api/mcq", { id: q.id, answer: text }).then(function (r) {
+    api("/api/mcq", { id: q.id, answer: text, v: q._v }).then(function (r) {
       if (g !== gen) return;
       w.parentNode.remove();
       attempts.push(text);
@@ -335,7 +341,7 @@
         // Still not right after looking at the slides: offer the prompt for the student's own AI chatbot.
         promptShown = true;
         say("Still not right. Here is a prompt you can use with your own AI chatbot (ChatGPT / Claude / Gemini / etc.).");
-        var task = q.stem + (q.img ? " (The original question comes with a graph that I cannot paste here. Ask me to describe it if you need it.)" : "")
+        var task = (q._stem || q.stem) + (q.img ? " (The original question comes with a graph that I cannot paste here. Ask me to describe it if you need it.)" : "")
           + "\n\nMy answers so far, which were not correct:\n- " + attempts.join("\n- ");
         showPrompt(tutorPrompt(task, qRefs, q.ch));
       } else b.appendChild(el("div", "practice-note", "The prompt above is still there if you want it."));

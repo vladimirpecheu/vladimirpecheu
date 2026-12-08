@@ -1,0 +1,19 @@
+/* ECON 102 practice: additions to the shared chat styles in econ333-practice/practice.css (that file must be loaded too). */
+.practice-bar.practice-bar-right { justify-content: flex-end; }
+.practice-bubble.practice-q { max-width: 100%; width: 100%; white-space: normal; }
+.practice-stem { white-space: pre-wrap; }
+/* Questions with a graph are tall: give this chat window more height than the ECON 333 one. */
+#practice102 .practice-log { max-height: min(48rem, 85vh); }
+.practice-q img { max-width: min(100%, 22rem); }
+.practice-options { display: flex; flex-direction: column; gap: 0.4rem; margin-top: 0.7rem; }
+.practice-opt { appearance: none; font: inherit; line-height: 1.4; text-align: left; padding: 0.5rem 0.75rem; border: 1px solid var(--ink); background: #fff; color: var(--ink); cursor: pointer; }
+.practice-opt:hover:not(:disabled) { background: var(--paper); }
+.practice-opt:disabled { cursor: default; opacity: 0.6; }
+.practice-opt.picked { opacity: 1; }
+.practice-opt.wrong { opacity: 0.55; text-decoration: line-through; border-color: #A3242B; color: #A3242B; }
+.practice-opt.right { opacity: 1; border: 2px solid #2E7D4F; color: #2E7D4F; }
+.practice-tablewrap { overflow-x: auto; margin: 0.6rem 0 0.2rem; }
+.practice-table { border-collapse: collapse; font-size: 0.92rem; background: #fff; }
+.practice-table th, .practice-table td { border: 1px solid var(--rule); padding: 0.25rem 0.65rem; text-align: center; }
+.practice-table th { font-weight: 700; }
+.practice-list-row.open .practice-list-s { color: var(--muted); }
