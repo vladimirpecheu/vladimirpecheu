@@ -7,11 +7,14 @@
   var root = document.getElementById("practice102");
   if (!root) return;
 
-  var INTRO = "I will ask you multiple choice questions from the MyLab problem sets, like the ones on the final. You get two tries per question. If your first answer is not correct, I tell you where to look in the lecture notes. If your second answer is not correct, I give you a prompt for your own AI chatbot (ChatGPT / Claude / Gemini / etc.) and the question closes until you reset. Questions with numbers come in several versions: after a reset the numbers change, so work out each answer rather than remembering it. I never give the answers.";
+  var INTRO = "I will ask you multiple choice questions from the MyLab problem sets, like the ones on the final.\n\nYou get two tries per question. I only say whether your answer is correct. I never give the answers.\n\nFirst answer not correct: I tell you where to look in the lecture notes.\nSecond answer not correct: the question closes and I give you a prompt for your own AI chatbot (ChatGPT / Claude / Gemini / etc.).\n\nReset (top right) reopens every question. Questions with numbers come back with new numbers, so work out each answer rather than remembering it.";
+  // Shown once, after the student presses "Start practicing": the student ticks the box, then continues.
+  var GATE = "The questions here come from the MyLab problem sets and are like the multiple choice questions on the final exam. They are included to guide your preparation as well as possible. In the questions with numbers, the numbers may be different from the ones in MyLab, and they change after a reset. This is a beta version: if you think the bot is wrong about an answer, please let me know.";
   var TEXTBOOK = "Microeconomics by Glenn Hubbard and Anthony Patrick O'Brien, published by Pearson";
 
-  var gen = 0, bank = null, busy = false, pick = false, setId = "all", queue = [], current = null;
-  // Per question: wrong = letters already tried and not correct; closed = "ok" (right on the first try), "ok2" (right on the second try), "miss" (two wrong answers).
+  var gen = 0, bank = null, busy = false, pick = false, setId = "all", queue = [], current = null, acked = false, atMenu = true;
+  // Per question: wrong = letters already tried and not correct; closed = "ok" (right on the first try), "ok2" (right on the second try), "miss" (two wrong answers);
+  // refs = where the question is covered in the lecture notes, as the bot said after an answer.
   var state = {};
   // Questions with numbers have several versions. ver = the version of each question for this round (it changes at every Reset).
   var ver = {};
@@ -26,7 +29,26 @@
     try { localStorage.setItem("econ102-versions", JSON.stringify(now)); } catch (e) {}
   }
   function cur(q) { return q.versions[ver[q.id] || 0]; }
-  var score = { done: 0, right: 0 };
+
+  // Progress is kept in this browser tab, so reloading the page (or a phone reopening the tab) does not act as a Reset.
+  // Closing the tab or pressing Reset starts afresh.
+  var KEEP = "econ102-progress";
+  function save() { try { sessionStorage.setItem(KEEP, JSON.stringify({ state: state, ver: ver })); } catch (e) {} }
+  function kept() { try { var d = JSON.parse(sessionStorage.getItem(KEEP) || "null"); return d && typeof d === "object" && d.state && d.ver ? d : null; } catch (e) { return null; } }
+  function restore(d) {
+    state = {}; ver = {};
+    bank.questions.forEach(function (q) {
+      var v = d.ver[q.id]; ver[q.id] = (typeof v === "number" && v === Math.floor(v) && v >= 0 && v < q.versions.length) ? v : 0;
+      var s = d.state[q.id]; if (!s || typeof s !== "object") return;
+      var keys = q.versions[ver[q.id]].options.map(function (o) { return o.k; });
+      var wrong = (Array.isArray(s.wrong) ? s.wrong : []).filter(function (k, i, a) { return keys.indexOf(k) >= 0 && a.indexOf(k) === i; }).slice(0, 2);
+      var closed = ["ok", "ok2", "miss"].indexOf(s.closed) >= 0 ? s.closed : (wrong.length > 1 ? "miss" : null);
+      var refs = (Array.isArray(s.refs) ? s.refs : []).filter(function (r) { return r && typeof r.label === "string" && typeof r.text === "string"; })
+        .map(function (r) { return { label: r.label, text: r.text, url: typeof r.url === "string" ? r.url : "" }; });
+      if (wrong.length || closed) state[q.id] = { wrong: wrong, closed: closed, refs: refs };
+    });
+  }
+  function hasProgress() { for (var k in state) if (state[k].closed || state[k].wrong.length) return true; return false; }
 
   function el(tag, cls, text) {
     var e = document.createElement(tag);
@@ -37,8 +59,13 @@
   var status = el("div", "practice-status");
   var scoreEl = el("span", "", "");
   var resetBtn = el("button", "", "Reset"); resetBtn.type = "button"; resetBtn.hidden = true;
-  status.append(scoreEl, resetBtn);
-  var log = el("div", "practice-log");
+  // Pressing Reset with some progress asks first, in the strip itself.
+  var confirmEl = el("span", "practice-confirm"); confirmEl.hidden = true;
+  var confirmYes = el("button", "", "Reset now"); confirmYes.type = "button";
+  var confirmNo = el("button", "", "Cancel"); confirmNo.type = "button";
+  confirmEl.append(el("span", "", "Reset clears your progress and reopens every question."), confirmYes, confirmNo);
+  status.append(scoreEl, resetBtn, confirmEl); status.hidden = true;   // the top strip (progress, Reset) appears once the student has started
+  var log = el("div", "practice-log"); log.setAttribute("role", "log"); log.setAttribute("aria-label", "Practice questions and feedback");
   var bar = el("div", "practice-bar practice-bar-right"); bar.hidden = true;
   root.append(status, log, bar);
 
@@ -49,7 +76,9 @@
     var row = el("div", "practice-msg"); var b = el("div", "practice-bubble" + (cls ? " " + cls : ""));
     row.appendChild(b); log.appendChild(row); scrollDown(); return b;
   }
-  function say(t) { bubble().textContent = t; }
+  function say(t) { bubble().textContent = t; scrollDown(); }
+  // After a verdict: show the newest messages, but keep the top of bubble b inside the chat window.
+  function settle(b) { scrollDown(); var d = b.parentNode.getBoundingClientRect().top - log.getBoundingClientRect().top - 8; if (d < 0) log.scrollTop += d; }
   function me(t) { var row = el("div", "practice-msg me"); var b = el("div", "practice-bubble", t); row.appendChild(b); log.appendChild(row); scrollDown(); }
   function wait() { var b = bubble("practice-wait"); b.textContent = "Checking..."; return b; }
   function choices(list) {
@@ -62,7 +91,18 @@
     log.appendChild(wrap); scrollDown();
   }
   function shuffle(a) { for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
-  function updateScore() { scoreEl.textContent = score.done ? score.right + " / " + score.done + " correct on the first try" : ""; }
+  // Counts for one problem set ("all" = every set): questions done, right on the first try, and the ones missed on the first try.
+  function tally(id) {
+    var qs = bank.questions.filter(function (q) { return id === "all" || q.ps === id; }), t = { total: qs.length, done: 0, right: 0, review: [] };
+    qs.forEach(function (q) { var s = state[q.id]; if (!s) return; if (s.closed) t.done++; if (s.closed === "ok") t.right++; if (s.wrong.length && s.refs && s.refs.length) t.review.push(q); });
+    return t;
+  }
+  // The top strip: progress in the problem set being practiced (at the menu: over all sets, once something is done).
+  function updateScore() {
+    if (!bank) { scoreEl.textContent = ""; return; }
+    var t = tally(atMenu ? "all" : setId);
+    scoreEl.textContent = (atMenu && !t.done) ? "" : t.done + " of " + t.total + " done" + (t.done ? ", " + t.right + " correct on the first try" : "");
+  }
   function review(refs, title) {
     var box = el("div", "practice-review");
     if (!refs || !refs.length) return box;
@@ -78,20 +118,23 @@
     box.appendChild(ul); return box;
   }
   function api(path, body) {
+    var ctl = window.AbortController ? new AbortController() : null, timer = ctl ? setTimeout(function () { ctl.abort(); }, 15000) : 0;
     return fetch(API + path, {
       method: body ? "POST" : "GET",
-      headers: { "content-type": "application/json" },
-      body: body ? JSON.stringify(body) : undefined
+      headers: body ? { "content-type": "application/json" } : {},
+      body: body ? JSON.stringify(body) : undefined,
+      signal: ctl ? ctl.signal : undefined
     }).then(function (res) {
+      clearTimeout(timer);
       return res.json().catch(function () { return {}; }).then(function (data) {
         if (!res.ok) { var e = new Error(data.error || "error"); e.code = data.error; e.status = res.status; throw e; }
         return data;
       });
     });
   }
-  function errText(e) { return "Something went wrong (" + (e.code || (e.status ? "http " + e.status : "no connection")) + "). Try again in a minute."; }
+  function errText(e) { return "Something went wrong (" + (e.name === "AbortError" ? "the bot did not answer" : (e.code || (e.status ? "http " + e.status : "no connection"))) + "). Try again in a minute."; }
 
-  function st(q) { return state[q.id] || (state[q.id] = { wrong: [], closed: null }); }
+  function st(q) { return state[q.id] || (state[q.id] = { wrong: [], closed: null, refs: [] }); }
   function setOf(id) { for (var i = 0; i < bank.sets.length; i++) if (bank.sets[i].id === id) return bank.sets[i]; return null; }
   function inSet() { return bank.questions.filter(function (q) { return setId === "all" || q.ps === setId; }); }
   function perSet(ps) { return bank.questions.filter(function (q) { return q.ps === ps; }).length; }
@@ -101,27 +144,58 @@
     bar.textContent = "";
     if (on) {
       var b = el("button", "practice-btn practice-next" + (primary ? " primary" : ""), pick ? "Question list" : "Next question"); b.type = "button";
-      b.onclick = function () { if (busy) return; setBar(false); if (pick) showList(); else next(); };
+      b.onclick = function () { if (busy) return; log.querySelectorAll(".practice-opt").forEach(function (x) { x.disabled = true; }); setBar(false); if (pick) showList(); else next(); };
       bar.appendChild(b);
       if (primary) b.focus({ preventScroll: true });
     }
     bar.hidden = !on;
   }
 
-  function load() {
+  // What the page shows first: one button. The disclaimer comes after it, and the questions are only fetched after that.
+  function welcome() {
+    setBar(false); log.textContent = "";
+    var wrap = el("div", "practice-choices practice-welcome");
+    var b = el("button", "practice-btn primary", "Start practicing"); b.type = "button";
+    b.onclick = function () { log.textContent = ""; gate(); };
+    wrap.appendChild(b); log.appendChild(wrap);
+  }
+  function load(back) {
     say("Loading the questions...");
     api("/api/bank").then(function (b) {
-      bank = b; assignVersions(); log.textContent = ""; resetBtn.hidden = false;
-      say(INTRO); chooseSet();
+      bank = b;
+      var d = back ? kept() : null;
+      if (d) restore(d); else { state = {}; assignVersions(); }
+      begin(!!d && hasProgress());
     }).catch(function () {
       log.textContent = "";
       say("Cannot reach the practice bot. Try again in a minute.");
-      choices([["Try again", function () { log.textContent = ""; load(); }, true]]);
+      choices([["Try again", function () { log.textContent = ""; load(back); }, true]]);
     });
   }
 
+  // "Before you start": nothing else is shown until the student has ticked the box and pressed Continue.
+  function gate() {
+    setBar(false);
+    var b = bubble();
+    b.appendChild(el("span", "practice-strong", "Before you start"));
+    b.appendChild(document.createTextNode(GATE));
+    var label = el("label", "practice-check"), box = el("input"); box.type = "checkbox";
+    label.append(box, document.createTextNode(" I understand and acknowledge this."));
+    var go = el("button", "practice-btn primary", "Continue"); go.type = "button"; go.disabled = true;
+    box.onchange = function () { go.disabled = !box.checked; };
+    go.onclick = function () { if (!box.checked) return; acked = true; log.textContent = ""; load(); };
+    var row = el("div", "practice-gate"); row.append(label, go); b.appendChild(row);
+  }
+  function begin(back) {
+    status.hidden = false; resetBtn.hidden = false; save();
+    log.textContent = "";
+    if (back) { var t = tally("all"); say("Your progress on this page was kept" + (t.done ? ": " + t.done + " of " + t.total + " questions done" : "") + ". Use Reset (top right) to start over with new numbers."); }
+    else say(INTRO);
+    chooseSet(); log.scrollTop = 0;
+  }
+
   function chooseSet() {
-    setBar(false); current = null; pick = false;
+    setBar(false); current = null; pick = false; atMenu = true; updateScore();
     say("Which problem set do you want to practice?");
     var list = [["All problem sets", function () { start("all"); }, true]];
     bank.sets.forEach(function (s) { list.push([s.name + " (" + s.about + ")", function () { start(s.id); }]); });
@@ -129,14 +203,16 @@
   }
   function reset() {
     if (!bank) return;
-    gen++; busy = false; state = {}; queue = []; current = null; pick = false; assignVersions();
-    score = { done: 0, right: 0 }; updateScore();
-    log.textContent = ""; say(INTRO); chooseSet();
+    gen++; busy = false; state = {}; queue = []; current = null; pick = false; assignVersions(); save();
+    log.textContent = ""; say(INTRO); chooseSet(); log.scrollTop = 0;
   }
-  resetBtn.onclick = reset;
+  function askReset(on) { confirmEl.hidden = !on; scoreEl.hidden = on; resetBtn.hidden = on; }
+  resetBtn.onclick = function () { if (hasProgress()) askReset(true); else reset(); };
+  confirmYes.onclick = function () { askReset(false); reset(); };
+  confirmNo.onclick = function () { askReset(false); };
 
   function start(id) {
-    setId = id;
+    setId = id; atMenu = false; updateScore();
     me(id === "all" ? "All problem sets" : setOf(id).name);
     say("Do you want the questions in random order, or do you want to pick a question yourself?");
     choices([
@@ -147,16 +223,38 @@
   function startRandom() {
     pick = false;
     queue = shuffle(inSet().filter(function (q) { return !st(q).closed; }));
-    if (!queue.length) { say("You have already done every question here. Use Reset (top right) to start again."); chooseSet(); return; }
+    if (!queue.length) { finish(); return; }
     next();
   }
   function next() {
     while (queue.length && st(queue[0]).closed) queue.shift();
-    if (!queue.length) {
-      say("That was the last question here. You got " + score.right + " right on the first try out of " + score.done + ". Questions you have done stay closed until you use Reset.");
-      chooseSet(); return;
-    }
+    if (!queue.length) { finish(); return; }
     current = queue.shift(); ask(current);
+  }
+
+  // End of a round, or a problem set with nothing left to do.
+  function finish() {
+    var t = tally(setId), left = t.total - t.done, m = bubble();
+    m.textContent = (left ? "That was the last question of this round. " + left + (left > 1 ? " questions are" : " question is") + " still open: choose " + (setId === "all" ? "All problem sets" : "this problem set") + " again to get " + (left > 1 ? "them. " : "it. ") : "You have done every question here. ")
+      + "You got " + t.right + " right on the first try out of " + t.done + ". Questions you have done stay closed until you use Reset (top right).";
+    if (t.review.length) {
+      // Only repeats the slide locations the bot already gave for the questions missed on the first try.
+      var rb = bubble("practice-q"), box = el("div", "practice-review"), ul = el("ul");
+      rb.appendChild(el("span", "practice-strong", "To review before the final"));
+      t.review.forEach(function (q) {
+        var li = el("li"), seen = {}, n = 0, lastLabel = null;
+        li.appendChild(document.createTextNode((setId === "all" ? setOf(q.ps).name + ", question " : "Question ") + q.n + ". "));
+        st(q).refs.forEach(function (r) {
+          var k = r.label + r.text; if (seen[k]) return; seen[k] = 1;
+          li.appendChild(document.createTextNode((n++ ? "; " : "") + (r.label !== lastLabel ? r.label + ": " : ""))); lastLabel = r.label;
+          if (r.url && /^https:\/\//.test(r.url)) { var a = el("a", "", r.text); a.href = r.url; a.target = "_blank"; a.rel = "noopener"; li.appendChild(a); }
+          else li.appendChild(document.createTextNode(r.text));
+        });
+        ul.appendChild(li);
+      });
+      box.appendChild(ul); rb.appendChild(box);
+    }
+    chooseSet(); settle(m);
   }
 
   function excerpt(t) { t = String(t).replace(/\s+/g, " ").trim(); return t.length > 120 ? t.slice(0, 117).replace(/\s+\S*$/, "") + "…" : t; }
@@ -171,6 +269,7 @@
   // The list of questions to pick from. Questions already done are closed until Reset.
   function showList() {
     setBar(false); current = null;
+    if (!inSet().some(function (q) { return !st(q).closed; })) { finish(); return; }
     var b = bubble("practice-listbox");
     b.appendChild(el("span", "practice-strong", "Pick a question"));
     var box = el("div", "practice-list"), lastPs = null;
@@ -241,15 +340,15 @@
     api("/api/check", { id: q.id, v: ver[q.id] || 0, pick: o.k }).then(function (r) {
       if (g !== gen) return;
       w.parentNode.remove();
-      if (first) { score.done++; if (r.correct) score.right++; updateScore(); }
+      s.refs = r.review || [];
       if (r.correct) {
-        s.closed = first ? "ok" : "ok2"; btn.classList.add("right");
+        s.closed = first ? "ok" : "ok2"; btn.classList.add("right"); updateScore(); save();
         var ok = bubble("practice-ok");
         ok.appendChild(el("span", "practice-strong", "Your answer is correct."));
         ok.appendChild(review(r.review, "Covered in:"));
-        setBar(true, true); return;
+        setBar(true, true); settle(ok); return;
       }
-      s.wrong.push(o.k); btn.classList.add("wrong");
+      s.wrong.push(o.k); btn.classList.add("wrong"); if (!first) s.closed = "miss"; updateScore(); save();
       var bad = bubble("practice-bad");
       bad.appendChild(el("span", "practice-strong", "Your answer is not correct."));
       if (first) {
@@ -258,12 +357,11 @@
         var again = bubble("practice-q");
         again.appendChild(el("span", "practice-strong", "Have a look at the slides, then try again. You have one more try."));
         again.appendChild(optionsBlock(q, order));
-        setBar(true, false);
+        setBar(true, false); settle(bad);
       } else {
-        s.closed = "miss";
         say("That was your second try, so this question is now closed. Here is a prompt you can use with your own AI chatbot (ChatGPT / Claude / Gemini / etc.).");
         showPrompt(q, r.review);
-        setBar(true, true);
+        setBar(true, true); settle(bad);
       }
     }).catch(function (e) {
       if (g !== gen) return;
@@ -323,5 +421,5 @@
     scrollDown();
   }
 
-  load();
+  if (kept()) { acked = true; load(true); } else welcome();
 })();

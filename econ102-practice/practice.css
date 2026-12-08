@@ -3,7 +3,8 @@
 .practice-bubble.practice-q { max-width: 100%; width: 100%; white-space: normal; }
 .practice-stem { white-space: pre-wrap; }
 /* Questions with a graph are tall: give this chat window more height than the ECON 333 one. */
-#practice102 .practice-log { max-height: min(48rem, 85vh); }
+/* The chat window leaves room for the strip above it and the button below it, so the whole bot fits on the screen. */
+#practice102 .practice-log { max-height: min(48rem, 85vh); max-height: min(48rem, calc(100svh - 7.5rem)); }
 .practice-q img { max-width: min(100%, 22rem); }
 .practice-options { display: flex; flex-direction: column; gap: 0.4rem; margin-top: 0.7rem; }
 .practice-opt { appearance: none; font: inherit; line-height: 1.4; text-align: left; padding: 0.5rem 0.75rem; border: 1px solid var(--ink); background: #fff; color: var(--ink); cursor: pointer; }
@@ -17,3 +18,18 @@
 .practice-table th, .practice-table td { border: 1px solid var(--rule); padding: 0.25rem 0.65rem; text-align: center; }
 .practice-table th { font-weight: 700; }
 .practice-list-row.open .practice-list-s { color: var(--muted); }
+
+/* The top strip (score, Reset) stays hidden until the student has started. */
+#practice102 .practice-status[hidden] { display: none; }
+
+/* Before starting, the box only holds the Start button. */
+#practice102 .practice-welcome { margin: 0 0 0.5rem; }
+
+/* Closed questions in the list: the question is greyed, its status (Correct, Not correct) stays readable. */
+#practice102 .practice-list-row:disabled { opacity: 1; }
+#practice102 .practice-list-row:disabled .practice-list-n, #practice102 .practice-list-row:disabled .practice-list-t { opacity: 0.55; }
+
+/* Reset asks first, in the top strip. */
+#practice102 .practice-confirm { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 1.1rem; width: 100%; }
+#practice102 .practice-confirm[hidden] { display: none; }
+#practice102 .practice-confirm span { flex: 1 1 14rem; color: var(--ink); }
