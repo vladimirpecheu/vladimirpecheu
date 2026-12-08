@@ -5,7 +5,8 @@
   var root = document.getElementById("practice");
   if (!root) return;
 
-  var acked = false, gen = 0, password = "", bank = null, mode = null, queue = [], current = null, busy = false, attempts = [], lastVerdicts = {}, qRefs = [], exRefs = [], exTries = 0;
+  var INTRO = "I will ask you questions like the ones on the final. When you miss one, I tell you where to look in the lecture notes. If you are still stuck after trying again, I give you a prompt for your own AI tutor. I never give the answers.";
+  var acked = false, gen = 0, password = "", bank = null, mode = null, queue = [], current = null, busy = false, attempts = [], promptShown = false, lastVerdicts = {}, qRefs = [], exRefs = [], exTries = 0;
   var score = { done: 0, right: 0, streak: 0 };
 
   function el(tag, cls, text) {
@@ -92,17 +93,32 @@
       bar.append(pw, go);
     } else if (kind === "answer" || kind === "hint") {
       var ta = el("textarea"); ta.rows = 1;
-      ta.placeholder = kind === "hint" ? "Ask about a part (e.g. \u201chint for part c\u201d), or type a new answer for it" : (attempts.length ? "Try again, or ask a question" : "Type your answer");
+      ta.placeholder = kind === "hint" ? "Ask about a part (e.g. \u201chint for part c\u201d), or type a new answer for it" : (attempts.length ? "Try again" : "Type your answer");
       var send = el("button", "practice-btn primary", "Send"); send.type = "button";
       var submitA = function () { if (kind === "hint") sendHint(ta, send); else sendAnswer(ta, send); };
       send.onclick = submitA;
       ta.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submitA(); } });
       ta.addEventListener("input", function () { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 144) + "px"; });
       bar.append(ta, send);
+      if (kind === "answer") bar.appendChild(nextBtn(false));
       ta.focus({ preventScroll: true });
+    } else if (kind === "done") {
+      // Correct answer: the box and Send are greyed out, "Next question" stays in the same place.
+      var tad = el("textarea"); tad.rows = 1; tad.disabled = true; tad.placeholder = "Correct. Ready for the next one?";
+      var sd = el("button", "practice-btn", "Send"); sd.type = "button"; sd.disabled = true;
+      var nd = nextBtn(true);
+      bar.append(tad, sd, nd);
+      nd.focus({ preventScroll: true });
     }
     bar.hidden = !kind;
   }
+  // "Next question" sits in the bar, to the right of Send.
+  function nextBtn(primary) {
+    var b = el("button", "practice-btn practice-next" + (primary ? " primary" : ""), "Next question"); b.type = "button";
+    b.onclick = function () { if (busy) return; setBar(null); next(); };
+    return b;
+  }
+  function lockBar(on) { bar.querySelectorAll("textarea, button").forEach(function (x) { x.disabled = on; }); }
 
   function login(pw) {
     if (busy) return;
@@ -135,7 +151,7 @@
       if (!box.checked) return;
       box.disabled = true; go.disabled = true;
       acked = true;
-      say("I will ask you questions like the ones on the final. When you miss one, I tell you where to look in the lecture notes. If you are still stuck after trying again, I give you a hint. I never give the answers.");
+      say(INTRO);
       menu();
     };
     var row = el("div", "practice-gate"); row.append(label, go); b.appendChild(row);
@@ -155,23 +171,37 @@
     (refs || []).forEach(function (r) { if (r.kind !== "ps" && r.label && !seen[r.label]) { seen[r.label] = 1; out.push(r.label); } });
     return out;
   }
-  function tutorPrompt(task, topics) {
-    var t = "I am an undergraduate student taking an International Economics course (an intermediate course for economics majors). I could not solve the practice problem below and I want you to teach me the material so that I can solve it myself.\n\n"
+  // The course textbook (the lecture slides carry the Pearson 2022 copyright, i.e. the 12th edition) and its chapter titles.
+  var TEXTBOOK = "International Economics: Theory and Policy (12th edition) by Paul Krugman, Maurice Obstfeld and Marc Melitz, published by Pearson";
+  var CH_TITLES = {
+    1: "Introduction",
+    2: "World Trade: An Overview",
+    3: "Labor Productivity and Comparative Advantage: The Ricardian Model",
+    4: "Specific Factors and Income Distribution",
+    7: "External Economies of Scale and the International Location of Production",
+    8: "Firms in the Global Economy: Export and Foreign Sourcing Decisions and Multinational Enterprises",
+    9: "The Instruments of Trade Policy",
+    10: "The Political Economy of Trade Policy"
+  };
+  function tutorPrompt(task, topics, ch) {
+    var t = "I am an undergraduate economics major taking ECON 333, International Economics (an intermediate course), at Penn State. The course is based on the textbook " + TEXTBOOK + ", and my instructor's lectures follow it. "
+      + "I could not solve the practice problem below" + (CH_TITLES[ch] ? ", which is from Chapter " + ch + " of the textbook (“" + CH_TITLES[ch] + "”)" : "") + ", and I want you to teach me the material so that I can solve it myself.\n\n"
       + "THE PROBLEM\n" + task + "\n\n";
-    if (topics.length) t += "TOPICS THIS COVERS\n- " + topics.join("\n- ") + "\n\n";
+    if (topics.length) t += "TOPICS THIS COVERS (as named in my lecture notes)\n- " + topics.join("\n- ") + "\n\n";
     t += "HOW I WANT YOU TO HELP\n"
-      + "1. Start by explaining the key concepts behind this problem in plain language, with a short example.\n"
-      + "2. Then walk me through how to approach a problem like this, one step at a time. After each step, ask me to do the next one before you continue.\n"
-      + "3. Do not give me the final answer straight away. Let me try first, and correct me kindly if I make a mistake.\n"
-      + "4. If I am still stuck after a couple of tries, show me the full solution and explain each step.\n"
-      + "5. Finish with two similar practice questions for me to try, with different numbers.\n\n"
-      + "Use standard textbook International Economics conventions and say so if you are unsure about something.";
+      + "1. Use the models, terms and notation of that textbook, not another one. If you are not sure how the textbook treats something, say so instead of guessing.\n"
+      + "2. Start with one or two questions to see what I already understand, then explain the key ideas behind this problem in plain language, with a short example.\n"
+      + "3. Walk me through how to approach a problem like this, one step at a time. After each step, ask me to do the next one before you continue.\n"
+      + "4. Do not give me the final answer straight away. Let me try first, and correct me kindly if I make a mistake.\n"
+      + "5. If I am still stuck after a couple of tries, show me the full solution and explain each step.\n"
+      + "6. Tell me which part of the textbook chapter to reread. Do not invent page numbers or quotes.\n"
+      + "7. Finish with two similar practice questions for me to try.";
     return t;
   }
   function showPrompt(text) {
     var b = bubble();
     b.appendChild(el("span", "practice-strong", "A prompt for your own AI tutor"));
-    b.appendChild(el("p", "practice-warn", "Copy this prompt into your own ChatGPT or Claude chat to get a step-by-step explanation. Please keep in mind: that chat knows nothing about this course, so what it teaches will not be tailored to my lectures or notation, and it can make mistakes. Check what it tells you against the lecture slides."));
+    b.appendChild(el("p", "practice-warn", "Copy this prompt into your own ChatGPT or Claude chat to get a step-by-step explanation. Please keep in mind: that chat is not customized to this course. It only knows the textbook named in the prompt, not my lectures or my notation, and it can make mistakes. Check what it tells you against the lecture slides."));
     var pre = el("textarea", "practice-prompt"); pre.readOnly = true; pre.value = text; pre.rows = 9;
     var cp = el("button", "practice-btn primary", "Copy the prompt"); cp.type = "button";
     cp.onclick = function () { copyText(text, cp); };
@@ -199,7 +229,7 @@
     setBar(null); current = null; queue = []; attempts = []; qRefs = []; lastVerdicts = {}; exRefs = []; exTries = 0;
     score = { done: 0, right: 0, streak: 0 }; updateScore();
     log.textContent = "";
-    say("I will ask you questions like the ones on the final. When you miss one, I tell you where to look in the lecture notes. If you are still stuck after trying again, I give you a hint. I never give the answers.");
+    say(INTRO);
     menu();
   }
   menuBtn.onclick = function () { reset(); };
@@ -232,7 +262,7 @@
   }
 
   function ask(q) {
-    attempts = [];
+    attempts = []; promptShown = false;
     var b = bubble();
     b.appendChild(el("span", "practice-tag", "Chapter " + q.ch + ", " + bank.chapters[q.ch]));
     b.appendChild(document.createTextNode(q.stem));
@@ -243,39 +273,33 @@
   function sendAnswer(ta, btn) {
     var text = ta.value.trim();
     if (!text || busy || !current) return;
-    me(text); ta.value = ""; busy = true; ta.disabled = true; btn.disabled = true;
+    me(text); ta.value = ""; busy = true; lockBar(true);
     var w = wait();
     var q = current, first = attempts.length === 0, g = gen;
-    api("/api/mcq", { id: q.id, answer: text, previous: attempts.slice() }).then(function (r) {
+    api("/api/mcq", { id: q.id, answer: text }).then(function (r) {
       if (g !== gen) return;
       w.parentNode.remove();
       attempts.push(text);
-      var cls = r.verdict === "correct" ? "practice-ok" : r.verdict === "partly" ? "practice-mid" : r.verdict === "question" ? "" : "practice-bad";
-      var b = bubble(cls);
-      if (r.verdict !== "question") b.appendChild(el("span", "practice-strong", r.verdict === "correct" ? "Your answer is correct." : r.verdict === "partly" ? "Your answer is only partially correct." : "Your answer is not correct."));
-      if (typeof r.hint === "string" && r.hint.trim() && !/^undefined$/i.test(r.hint.trim())) b.appendChild(el("div", "", r.hint.trim()));
-      if (first || r.verdict === "correct") b.appendChild(review(r.review, r.verdict === "correct" ? "Covered in:" : "Where to review:"));
+      var verdict = r.verdict === "correct" || r.verdict === "partly" ? r.verdict : "incorrect";
+      var b = bubble(verdict === "correct" ? "practice-ok" : verdict === "partly" ? "practice-mid" : "practice-bad");
+      b.appendChild(el("span", "practice-strong", verdict === "correct" ? "Your answer is correct." : verdict === "partly" ? "Your answer is only partially correct." : "Your answer is not correct."));
+      if (first || verdict === "correct") b.appendChild(review(r.review, verdict === "correct" ? "Covered in:" : "Where to review:"));
       if (first) qRefs = topicsOf(r.review);
-      if (first) { score.done++; if (r.verdict === "correct") { score.right++; score.streak++; } else score.streak = 0; updateScore(); }
-      if (r.verdict === "correct") { setBar(null); choices([["Next question", next, true]]); }
-      else {
-        if (first) say("Have a look at the slides, then try again here. If you are still stuck, I will give you a hint.");
-        setBar("answer");
-        var opts = [["Next question", function () { setBar(null); next(); }]];
-        if (attempts.length >= 3) {
-          var q2 = current, tries = attempts.slice();
-          opts.unshift(["Still stuck? Get a study prompt", function () {
-            var task = q2.stem + (q2.img ? " (The original question comes with a graph that I cannot paste here. Ask me to describe it if you need it.)" : "")
-              + "\n\nMy answers so far, which were not correct:\n- " + tries.join("\n- ");
-            showPrompt(tutorPrompt(task, qRefs));
-            choices([["Next question", function () { setBar(null); next(); }, true]]);
-          }]);
-        }
-        choices(opts);
-      }
+      if (first) { score.done++; if (verdict === "correct") { score.right++; score.streak++; } else score.streak = 0; updateScore(); }
+      if (verdict === "correct") { setBar("done"); return; }
+      if (first) say("Have a look at the slides, then try again here. If you are still stuck after that, I will give you a prompt for your own AI tutor.");
+      else if (!promptShown) {
+        // Still not right after looking at the slides: offer the prompt for the student's own AI tutor.
+        promptShown = true;
+        say("Still not right. Here is a prompt you can use with your own AI tutor.");
+        var task = q.stem + (q.img ? " (The original question comes with a graph that I cannot paste here. Ask me to describe it if you need it.)" : "")
+          + "\n\nMy answers so far, which were not correct:\n- " + attempts.join("\n- ");
+        showPrompt(tutorPrompt(task, qRefs, q.ch));
+      } else b.appendChild(el("div", "practice-note", "The AI tutor prompt above is still there if you want it."));
+      setBar("answer");
     }).catch(function (e) {
       if (g !== gen) return;
-      w.parentNode.remove(); say(errText(e)); ta.disabled = false; btn.disabled = false;
+      w.parentNode.remove(); say(errText(e)); lockBar(false);
     }).then(function () { if (g === gen) busy = false; });
   }
 
@@ -373,7 +397,7 @@
     if (!allRight && exTries >= 2) opts.unshift(["Still stuck? Get a study prompt", function () {
       var task = ex.title + ". " + ex.text + graphText(ex.graph) + "\n\nThe parts:\n" + ex.parts.map(function (p) { return p.id + ") " + p.q; }).join("\n")
         + "\n\nI could not get the parts " + Object.keys(lastVerdicts).filter(function (k) { return lastVerdicts[k] !== "correct"; }).join(", ") + " right.";
-      showPrompt(tutorPrompt(task, topicsOf(exRefs)));
+      showPrompt(tutorPrompt(task, topicsOf(exRefs), ex.ch));
       choices([["Upload a new attempt", function () { uploader(ex); }], ["Next exercise", function () { setBar(null); next(); }, true]]);
     }]);
     choices(opts);
