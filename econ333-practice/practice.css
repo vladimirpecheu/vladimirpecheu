@@ -38,3 +38,8 @@
 .practice-note { font-size: 0.9rem; color: var(--muted); margin-top: 0.4rem; white-space: normal; }
 .practice-wait { color: var(--muted); font-style: italic; }
 .practice-bar[hidden] { display: none; }
+
+.practice-gate{display:flex;flex-wrap:wrap;align-items:center;gap:.75rem;margin-top:.75rem}
+.practice-check{display:flex;align-items:center;gap:.4rem;cursor:pointer}
+.practice-warn{margin:.5rem 0;padding:.5rem .7rem;border-left:3px solid #A3262E;background:#fff;font-size:.95em}
+.practice-prompt{display:block;width:100%;box-sizing:border-box;margin:.5rem 0;padding:.5rem;font:inherit;font-size:.85em;border:1px solid var(--rule,#ccc);background:#fff;color:var(--ink,#1B2233);resize:vertical}

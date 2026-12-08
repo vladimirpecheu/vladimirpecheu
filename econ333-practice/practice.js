@@ -5,7 +5,7 @@
   var root = document.getElementById("practice");
   if (!root) return;
 
-  var password = "", bank = null, mode = null, queue = [], current = null, busy = false;
+  var acked = false, gen = 0, password = "", bank = null, mode = null, queue = [], current = null, busy = false, attempts = [], lastVerdicts = {}, qRefs = [], exRefs = [], exTries = 0;
   var score = { done: 0, right: 0, streak: 0 };
 
   function el(tag, cls, text) {
@@ -18,7 +18,7 @@
 
   var status = el("div", "practice-status");
   var scoreEl = el("span", "", "");
-  var menuBtn = el("button", "", "Back to menu"); menuBtn.type = "button"; menuBtn.hidden = true;
+  var menuBtn = el("button", "", "Reset"); menuBtn.type = "button"; menuBtn.hidden = true;
   status.append(scoreEl, menuBtn);
   var log = el("div", "practice-log");
   var bar = el("div", "practice-bar");
@@ -36,6 +36,7 @@
     var wrap = el("div", "practice-choices");
     list.forEach(function (c) {
       var b = el("button", "practice-btn" + (c[2] ? " primary" : ""), c[0]); b.type = "button";
+      if (c[3]) { b.disabled = true; }
       b.onclick = function () { wrap.querySelectorAll("button").forEach(function (x) { x.disabled = true; }); c[1](); };
       wrap.appendChild(b);
     });
@@ -89,10 +90,11 @@
       var submit = function () { login(pw.value.trim()); };
       go.onclick = submit; pw.addEventListener("keydown", function (e) { if (e.key === "Enter") submit(); });
       bar.append(pw, go);
-    } else if (kind === "answer") {
-      var ta = el("textarea"); ta.rows = 1; ta.placeholder = "Type your answer";
+    } else if (kind === "answer" || kind === "hint") {
+      var ta = el("textarea"); ta.rows = 1;
+      ta.placeholder = kind === "hint" ? "Ask about a part (e.g. \u201chint for part c\u201d), or type a new answer for it" : (attempts.length ? "Try again, or ask a question" : "Type your answer");
       var send = el("button", "practice-btn primary", "Send"); send.type = "button";
-      var submitA = function () { sendAnswer(ta, send); };
+      var submitA = function () { if (kind === "hint") sendHint(ta, send); else sendAnswer(ta, send); };
       send.onclick = submitA;
       ta.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submitA(); } });
       ta.addEventListener("input", function () { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 144) + "px"; });
@@ -108,8 +110,7 @@
     api("/api/bank").then(function (b) {
       bank = b; if (password) store("econ333pw", password);
       log.textContent = ""; menuBtn.hidden = false;
-      say("I will ask you questions like the ones on the final. I will not give you the answers, but when you miss one I will tell you where to look in the lecture notes.");
-      menu();
+      gate();
     }).catch(function (e) {
       if (e.status === 401) {
         if (password) say("Wrong password.");
@@ -121,22 +122,98 @@
     }).then(function () { busy = false; });
   }
 
+  function gate() {
+    setBar(null);
+    var b = bubble();
+    b.appendChild(el("span", "practice-strong", "Before you start"));
+    b.appendChild(document.createTextNode("Some of the short questions here are adapted from the actual questions you will see on the final exam. They are included to guide your preparation as well as possible."));
+    var label = el("label", "practice-check"), box = el("input"); box.type = "checkbox";
+    label.append(box, document.createTextNode(" I understand and acknowledge this."));
+    var go = el("button", "practice-btn primary", "Start practicing"); go.type = "button"; go.disabled = true;
+    box.onchange = function () { go.disabled = !box.checked; };
+    go.onclick = function () {
+      if (!box.checked) return;
+      box.disabled = true; go.disabled = true;
+      acked = true;
+      say("I will ask you questions like the ones on the final. When you miss one, I tell you where to look in the lecture notes. If you are still stuck after trying again, I give you a hint. I never give the answers.");
+      menu();
+    };
+    var row = el("div", "practice-gate"); row.append(label, go); b.appendChild(row);
+  }
+
+  function copyText(text, btn) {
+    var done = function () { btn.textContent = "Copied"; setTimeout(function () { btn.textContent = "Copy the prompt"; }, 2000); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, function () { fallbackCopy(text); done(); });
+    else { fallbackCopy(text); done(); }
+  }
+  function fallbackCopy(text) {
+    var t = el("textarea"); t.value = text; t.style.position = "fixed"; t.style.opacity = "0"; document.body.appendChild(t); t.select();
+    try { document.execCommand("copy"); } catch (e) {} t.remove();
+  }
+  function topicsOf(refs) {
+    var seen = {}, out = [];
+    (refs || []).forEach(function (r) { if (r.kind !== "ps" && r.label && !seen[r.label]) { seen[r.label] = 1; out.push(r.label); } });
+    return out;
+  }
+  function tutorPrompt(task, topics) {
+    var t = "I am an undergraduate student taking an International Economics course (an intermediate course for economics majors). I could not solve the practice problem below and I want you to teach me the material so that I can solve it myself.\n\n"
+      + "THE PROBLEM\n" + task + "\n\n";
+    if (topics.length) t += "TOPICS THIS COVERS\n- " + topics.join("\n- ") + "\n\n";
+    t += "HOW I WANT YOU TO HELP\n"
+      + "1. Start by explaining the key concepts behind this problem in plain language, with a short example.\n"
+      + "2. Then walk me through how to approach a problem like this, one step at a time. After each step, ask me to do the next one before you continue.\n"
+      + "3. Do not give me the final answer straight away. Let me try first, and correct me kindly if I make a mistake.\n"
+      + "4. If I am still stuck after a couple of tries, show me the full solution and explain each step.\n"
+      + "5. Finish with two similar practice questions for me to try, with different numbers.\n\n"
+      + "Use standard textbook International Economics conventions and say so if you are unsure about something.";
+    return t;
+  }
+  function showPrompt(text) {
+    var b = bubble();
+    b.appendChild(el("span", "practice-strong", "A prompt for your own AI tutor"));
+    b.appendChild(el("p", "practice-warn", "Copy this prompt into your own ChatGPT or Claude chat to get a step-by-step explanation. Please keep in mind: that chat knows nothing about this course, so what it teaches will not be tailored to my lectures or notation, and it can make mistakes. Check what it tells you against the lecture slides."));
+    var pre = el("textarea", "practice-prompt"); pre.readOnly = true; pre.value = text; pre.rows = 9;
+    var cp = el("button", "practice-btn primary", "Copy the prompt"); cp.type = "button";
+    cp.onclick = function () { copyText(text, cp); };
+    b.append(pre, cp);
+    scrollDown();
+  }
+  function graphText(g) {
+    if (!g) return "";
+    return " The graph has quantity on the horizontal axis (0 to " + g.xmax + ") and price on the vertical axis (0 to " + g.ymax + "). "
+      + g.lines.map(function (l) { return l.label + " is a straight line from (" + l.pts[0] + ", " + l.pts[1] + ") to (" + l.pts[2] + ", " + l.pts[3] + ")."; }).join(" ");
+  }
+
   function menu() {
     setBar(null); current = null;
     say("What do you want to practice?");
-    choices([["Short questions", function () { pickChapter("mcq"); }, true], ["Exercises (photo of your work)", function () { pickChapter("ex"); }, true]]);
+    choices([["MCQ", function () { pickChapter("mcq"); }, true]]);
+    var written = el("button", "practice-btn", "Written Questions"); written.type = "button"; written.disabled = true;
+        var last = log.lastChild; if (last) last.appendChild(written);
   }
-  menuBtn.onclick = function () { if (!busy && bank) menu(); };
+  // Reset: back to a clean start (empty conversation, score at zero, MCQ / Written Questions menu).
+  function reset() {
+    if (!bank) return;
+    gen++; busy = false;
+    if (!acked) { setBar(null); log.textContent = ""; gate(); return; }
+    setBar(null); current = null; queue = []; attempts = []; qRefs = []; lastVerdicts = {}; exRefs = []; exTries = 0;
+    score = { done: 0, right: 0, streak: 0 }; updateScore();
+    log.textContent = "";
+    say("I will ask you questions like the ones on the final. When you miss one, I tell you where to look in the lecture notes. If you are still stuck after trying again, I give you a hint. I never give the answers.");
+    menu();
+  }
+  menuBtn.onclick = function () { reset(); };
 
   function pickChapter(m) {
     mode = m;
-    me(m === "mcq" ? "Short questions" : "Exercises");
+    me(m === "mcq" ? "MCQ" : "Written Questions");
     var items = m === "mcq" ? bank.mcq : bank.exercises;
     var chs = items.map(function (x) { return x.ch; }).filter(function (c, i, a) { return a.indexOf(c) === i; });
     if (chs.length === 1) { start(String(chs[0]), true); return; }
     say("Which chapter?");
     var list = [["All chapters", function () { start("all"); }, true]];
     chs.forEach(function (c) { list.push(["Ch. " + c + ": " + bank.chapters[c], function () { start(String(c)); }]); });
+    if (m === "mcq") (bank.soon || []).forEach(function (c) { list.push(["Ch. " + c.ch + ": " + c.name + "", function () {}, false, true]); });
     choices(list);
   }
 
@@ -155,6 +232,7 @@
   }
 
   function ask(q) {
+    attempts = [];
     var b = bubble();
     b.appendChild(el("span", "practice-tag", "Chapter " + q.ch + ", " + bank.chapters[q.ch]));
     b.appendChild(document.createTextNode(q.stem));
@@ -167,19 +245,49 @@
     if (!text || busy || !current) return;
     me(text); ta.value = ""; busy = true; ta.disabled = true; btn.disabled = true;
     var w = wait();
-    var q = current;
-    api("/api/mcq", { id: q.id, answer: text }).then(function (r) {
+    var q = current, first = attempts.length === 0, g = gen;
+    api("/api/mcq", { id: q.id, answer: text, previous: attempts.slice() }).then(function (r) {
+      if (g !== gen) return;
       w.parentNode.remove();
-      var cls = r.verdict === "correct" ? "practice-ok" : r.verdict === "partly" ? "practice-mid" : "practice-bad";
+      attempts.push(text);
+      var cls = r.verdict === "correct" ? "practice-ok" : r.verdict === "partly" ? "practice-mid" : r.verdict === "question" ? "" : "practice-bad";
       var b = bubble(cls);
-      b.appendChild(el("span", "practice-strong", r.verdict === "correct" ? "Correct" : r.verdict === "partly" ? "Partly there" : "Not quite"));
-      b.appendChild(document.createTextNode(r.feedback));
-      b.appendChild(review(r.review, r.verdict === "correct" ? "Covered in:" : "Where to review:"));
-      score.done++; if (r.verdict === "correct") { score.right++; score.streak++; } else score.streak = 0;
-      updateScore(); setBar(null);
-      var list = [["Next question", next, true]];
-      if (r.verdict !== "correct") list.push(["Try again", function () { current = q; say("Go ahead."); setBar("answer"); }]);
-      choices(list);
+      if (r.verdict !== "question") b.appendChild(el("span", "practice-strong", r.verdict === "correct" ? "Your answer is correct." : r.verdict === "partly" ? "Your answer is only partially correct." : "Your answer is not correct."));
+      if (typeof r.hint === "string" && r.hint.trim() && !/^undefined$/i.test(r.hint.trim())) b.appendChild(el("div", "", r.hint.trim()));
+      if (first || r.verdict === "correct") b.appendChild(review(r.review, r.verdict === "correct" ? "Covered in:" : "Where to review:"));
+      if (first) qRefs = topicsOf(r.review);
+      if (first) { score.done++; if (r.verdict === "correct") { score.right++; score.streak++; } else score.streak = 0; updateScore(); }
+      if (r.verdict === "correct") { setBar(null); choices([["Next question", next, true]]); }
+      else {
+        if (first) say("Have a look at the slides, then try again here. If you are still stuck, I will give you a hint.");
+        setBar("answer");
+        var opts = [["Next question", function () { setBar(null); next(); }]];
+        if (attempts.length >= 3) {
+          var q2 = current, tries = attempts.slice();
+          opts.unshift(["Still stuck? Get a study prompt", function () {
+            var task = q2.stem + (q2.img ? " (The original question comes with a graph that I cannot paste here. Ask me to describe it if you need it.)" : "")
+              + "\n\nMy answers so far, which were not correct:\n- " + tries.join("\n- ");
+            showPrompt(tutorPrompt(task, qRefs));
+            choices([["Next question", function () { setBar(null); next(); }, true]]);
+          }]);
+        }
+        choices(opts);
+      }
+    }).catch(function (e) {
+      if (g !== gen) return;
+      w.parentNode.remove(); say(errText(e)); ta.disabled = false; btn.disabled = false;
+    }).then(function () { if (g === gen) busy = false; });
+  }
+
+  function sendHint(ta, btn) {
+    var text = ta.value.trim();
+    if (!text || busy || !current) return;
+    me(text); ta.value = ""; busy = true; ta.disabled = true; btn.disabled = true;
+    var w = wait("Thinking...");
+    api("/api/exercise-hint", { id: current.id, message: text, verdicts: lastVerdicts }).then(function (r) {
+      w.parentNode.remove();
+      bubble().textContent = r.hint || "Look again at the slides listed for that part.";
+      ta.disabled = false; btn.disabled = false; ta.focus({ preventScroll: true });
     }).catch(function (e) {
       w.parentNode.remove(); say(errText(e)); ta.disabled = false; btn.disabled = false;
     }).then(function () { busy = false; });
@@ -206,7 +314,7 @@
   }
 
   function exercise(ex) {
-    setBar(null);
+    setBar(null); exTries = 0; exRefs = [];
     var b = bubble();
     b.appendChild(el("span", "practice-tag", "Chapter " + ex.ch + ", exercise from last year's final"));
     b.appendChild(el("span", "practice-strong", ex.title));
@@ -252,14 +360,23 @@
       var row = el("div", "practice-part"), head = el("div");
       head.appendChild(el("span", "practice-pid", p.id + ")")); head.appendChild(el("span", "practice-pill " + p.verdict, names[p.verdict] || p.verdict));
       row.appendChild(head);
-      if (p.comment) row.appendChild(el("div", "", p.comment));
       if (p.review && p.review.length) row.appendChild(review(p.review));
       b.appendChild(row);
     });
-    if (r.overall) b.appendChild(el("div", "practice-note", r.overall));
     b.appendChild(el("div", "practice-note", "I can misread handwriting. If something looks wrong, check it against the posted solutions."));
     if (r.parts.some(function (p) { return p.verdict === "unreadable"; })) say("Some parts were hard to read. A photo taken from straight above in good light helps.");
-    choices([["Upload a new attempt", function () { uploader(ex); }], ["Next exercise", next, true]]);
+    lastVerdicts = {}; exTries++;
+    r.parts.forEach(function (p) { lastVerdicts[p.id] = p.verdict; if (p.verdict !== "correct") exRefs = exRefs.concat(p.review || []); });
+    var allRight = r.parts.every(function (p) { return p.verdict === "correct"; });
+    if (!allRight) { say("Look at the slides for the parts you missed, then upload a new attempt. If you are stuck on a part, ask me below and I will give you a hint."); setBar("hint"); }
+    var opts = [["Upload a new attempt", function () { uploader(ex); }], ["Next exercise", function () { setBar(null); next(); }, true]];
+    if (!allRight && exTries >= 2) opts.unshift(["Still stuck? Get a study prompt", function () {
+      var task = ex.title + ". " + ex.text + graphText(ex.graph) + "\n\nThe parts:\n" + ex.parts.map(function (p) { return p.id + ") " + p.q; }).join("\n")
+        + "\n\nI could not get the parts " + Object.keys(lastVerdicts).filter(function (k) { return lastVerdicts[k] !== "correct"; }).join(", ") + " right.";
+      showPrompt(tutorPrompt(task, topicsOf(exRefs)));
+      choices([["Upload a new attempt", function () { uploader(ex); }], ["Next exercise", function () { setBar(null); next(); }, true]]);
+    }]);
+    choices(opts);
   }
 
   function compress(file) {
