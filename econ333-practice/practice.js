@@ -6,6 +6,62 @@
   if (!root) return;
 
   var INTRO = "I will ask you questions like the ones on the final. When you miss one, I tell you where to look in the lecture notes. If you are still stuck after trying again, I give you a prompt for your own AI chatbot (ChatGPT / Claude / Gemini / etc.). I never give the answers.";
+  // An extra sentence for the "Before you start" box, for example to tell students that their answers are recorded. Empty = no sentence.
+  var NOTICE = "";
+
+  // ---- Usage data. What is done in the bot is recorded with a random code for this browser and for this visit:
+  // no name, no ID. Answers are recorded by the bot when it checks them; the other events wait here and travel with
+  // the next answer (or are sent when the student leaves the page).
+  var T = (function (COURSE) {
+    function get(kind, k) { try { return window[kind].getItem(k); } catch (e) { return null; } }
+    function put(kind, k, v) { try { window[kind].setItem(k, String(v)); } catch (e) {} }
+    function rnd() {
+      var a = "abcdefghijklmnopqrstuvwxyz0123456789", out = "", i, b;
+      try { b = new Uint8Array(14); crypto.getRandomValues(b); for (i = 0; i < 14; i++) out += a[b[i] % 36]; }
+      catch (e) { for (out = "", i = 0; i < 14; i++) out += a[Math.floor(Math.random() * 36)]; }
+      return out;
+    }
+    var uid = get("localStorage", "econ-practice-browser"); if (!uid) { uid = rnd(); put("localStorage", "econ-practice-browser", uid); }
+    var K = "econ" + COURSE + "-visit", sid = get("sessionStorage", K), t0 = Number(get("sessionStorage", K + "-t0")), seq = Number(get("sessionStorage", K + "-n")) || 0;
+    if (!sid || !t0) { sid = rnd(); t0 = Date.now(); seq = 0; put("sessionStorage", K, sid); put("sessionStorage", K + "-t0", t0); }
+    var queue = [], timer = 0, hiddenAt = 0, on = false;
+    function stamp() { seq++; put("sessionStorage", K + "-n", seq); return { n: seq, ct: Date.now() - t0 }; }
+    function ev(name, d) {
+      var e = d || {}, s = stamp(); e.e = name; e.n = s.n; e.ct = s.ct;
+      queue.push(e); if (queue.length > 150) queue.shift();
+      if (queue.length >= 15) flush(); else if (!timer) timer = setTimeout(function () { timer = 0; flush(); }, 30000);
+    }
+    function meta() {
+      var tz = "", ref = "";
+      try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) {}
+      try { ref = document.referrer ? new URL(document.referrer).hostname : ""; } catch (e) {}
+      return { uid: uid, sid: sid, w: window.innerWidth, lang: navigator.language || "", tz: tz, ref: ref };
+    }
+    function take() { var a = queue; queue = []; if (timer) { clearTimeout(timer); timer = 0; } return a; }
+    function giveBack(a) { queue = (a || []).concat(queue).slice(-150); }
+    function flush(leaving) {
+      if (!queue.length) return;
+      var a = take(), body = JSON.stringify({ log: meta(), ev: a });
+      try {
+        if (leaving && navigator.sendBeacon) { if (!navigator.sendBeacon(API + "/api/log", body)) giveBack(a); return; }
+        fetch(API + "/api/log", { method: "POST", body: body, keepalive: true }).catch(function () { giveBack(a); });
+      } catch (e) { giveBack(a); }
+    }
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "hidden") { hiddenAt = Date.now(); flush(true); }
+      else if (hiddenAt) { if (on) ev("back", { ms: Date.now() - hiddenAt }); hiddenAt = 0; }
+    });
+    window.addEventListener("pagehide", function () { flush(true); });
+    return { ev: ev, stamp: stamp, meta: meta, take: take, giveBack: giveBack, started: function () { on = true; } };
+  })("333");
+  // The question on screen, for the usage data: since when, and whether it has been answered correctly.
+  var seen = null;
+  function leave() {
+    if (seen && !seen.done) T.ev("skip", { qid: seen.q.id, v: seen.q._v, grp: String(seen.q.ch), mode: seen.mode, try: attempts.length + 1, ms: Date.now() - seen.t });
+    seen = null;
+  }
+  function track(a, qid, where, text) { a.addEventListener("click", function () { T.ev("link", { qid: qid, info: { where: where, text: text } }); }); }
+
   var acked = false, gen = 0, password = "", bank = null, mode = null, queue = [], current = null, busy = false, attempts = [], promptShown = false, lastVerdicts = {}, qRefs = [], exRefs = [], exTries = 0;
   // Picking a question: pick = true when the student chooses questions from the list; results = outcome per question; qNum = number of each question inside its chapter.
   var pick = false, pickCh = "all", results = {}, qNum = {}, qTotal = {};
@@ -54,7 +110,7 @@
   function updateScore() {
     scoreEl.textContent = score.done ? score.right + " / " + score.done + " correct" + (score.streak >= 2 ? ", streak of " + score.streak : "") : "";
   }
-  function review(refs, title) {
+  function review(refs, title, qid, where) {
     var box = el("div", "practice-review");
     if (!refs || !refs.length) return box;
     box.appendChild(el("strong", "", title || "Where to review:"));
@@ -62,7 +118,7 @@
     refs.forEach(function (r) {
       var k = r.label + r.text; if (seen[k]) return; seen[k] = 1;
       var li = el("li"); li.appendChild(document.createTextNode(r.label + ": "));
-      if (r.url && /^https:\/\//.test(r.url)) { var a = el("a", "", r.text); a.href = r.url; a.target = "_blank"; a.rel = "noopener"; li.appendChild(a); }
+      if (r.url && /^https:\/\//.test(r.url)) { var a = el("a", "", r.text); a.href = r.url; a.target = "_blank"; a.rel = "noopener"; if (qid) track(a, qid, where, r.text); li.appendChild(a); }
       else li.appendChild(document.createTextNode(r.text));
       ul.appendChild(li);
     });
@@ -132,14 +188,16 @@
     setBar(null); log.textContent = "";
     var wrap = el("div", "practice-choices");
     var b = el("button", "practice-btn primary", "Start practicing"); b.type = "button";
-    b.onclick = function () { log.textContent = ""; gate(); };
+    b.onclick = function () { T.ev("start"); log.textContent = ""; gate(); };
     wrap.appendChild(b); log.appendChild(wrap);
   }
   function login(pw) {
     if (busy) return;
     password = pw || ""; busy = true;
     log.textContent = ""; say("Loading the questions...");
+    var t = Date.now();
     api("/api/bank").then(function (b) {
+      T.started(); T.ev("loaded", { ms: Date.now() - t });
       bank = b; if (password) store("econ333pw", password);
       qNum = {}; qTotal = {};
       (bank.mcq || []).forEach(function (q) { qTotal[q.ch] = (qTotal[q.ch] || 0) + 1; qNum[q.id] = qTotal[q.ch]; rollVariant(q); });
@@ -147,6 +205,7 @@
       say(INTRO);
       menu();
     }).catch(function (e) {
+      T.ev("error", { info: { where: "loading the questions", code: e && (e.code || (e.status ? "http " + e.status : "no connection")) } });
       log.textContent = "";
       if (e.status === 401) {
         if (password) say("Wrong password.");
@@ -161,9 +220,9 @@
 
   function gate() {
     setBar(null);
-    var b = bubble();
+    var b = bubble(), shown = Date.now();
     b.appendChild(el("span", "practice-strong", "Before you start"));
-    b.appendChild(document.createTextNode("Some of the short questions here are adapted from the actual questions you will see on the final exam. They are included to guide your preparation as well as possible."));
+    b.appendChild(document.createTextNode("Some of the short questions here are adapted from the actual questions you will see on the final exam. They are included to guide your preparation as well as possible." + (NOTICE ? " " + NOTICE : "")));
     var label = el("label", "practice-check"), box = el("input"); box.type = "checkbox";
     label.append(box, document.createTextNode(" I understand and acknowledge this."));
     var go = el("button", "practice-btn primary", "Continue"); go.type = "button"; go.disabled = true;
@@ -171,7 +230,7 @@
     go.onclick = function () {
       if (!box.checked) return;
       box.disabled = true; go.disabled = true;
-      acked = true;
+      acked = true; T.ev("ack", { ms: Date.now() - shown });
       login(store("econ333pw") || "");
     };
     var row = el("div", "practice-gate"); row.append(label, go); b.appendChild(row);
@@ -218,13 +277,14 @@
       + "7. Finish with two similar practice questions for me to try.";
     return t;
   }
-  function showPrompt(text) {
+  function showPrompt(text, qid) {
     var b = bubble();
     b.appendChild(el("span", "practice-strong", "A prompt for your own AI chatbot"));
     b.appendChild(el("p", "practice-warn", "Copy this prompt into your own AI chatbot (ChatGPT / Claude / Gemini / etc.) to get a step-by-step explanation. Please keep in mind: that chatbot is not customized to this course. It only knows the textbook named in the prompt, not my lectures or my notation, and it can make mistakes. Check what it tells you against the lecture slides."));
     var pre = el("textarea", "practice-prompt"); pre.readOnly = true; pre.value = text; pre.rows = 9;
     var cp = el("button", "practice-btn primary", "Copy the prompt"); cp.type = "button";
-    cp.onclick = function () { copyText(text, cp); };
+    cp.onclick = function () { T.ev("copy", { qid: qid, info: { how: "button" } }); copyText(text, cp); };
+    pre.addEventListener("copy", function () { T.ev("copy", { qid: qid, info: { how: "by hand" } }); });
     b.append(pre, cp);
     scrollDown();
   }
@@ -235,7 +295,7 @@
   }
 
   function menu() {
-    setBar(null); current = null; pick = false;
+    leave(); setBar(null); current = null; pick = false;
     say("What do you want to practice?");
     choices([["MCQ", function () { pickChapter("mcq"); }, true]]);
     var written = el("button", "practice-btn", "Written Questions"); written.type = "button"; written.disabled = true;
@@ -244,6 +304,7 @@
   // Reset: back to a clean start (empty conversation, score at zero, MCQ / Written Questions menu).
   function reset() {
     if (!bank) return;
+    leave(); T.ev("reset", { info: { done: score.done, right: score.right } });
     gen++; busy = false;
     if (!acked) { setBar(null); log.textContent = ""; gate(); return; }
     setBar(null); current = null; queue = []; attempts = []; qRefs = []; lastVerdicts = {}; exRefs = []; exTries = 0; pick = false; results = {};
@@ -277,8 +338,8 @@
     pickCh = ch;
     say("Do you want the questions in random order, or do you want to pick a question yourself?");
     choices([
-      ["Random order", function () { me("Random order"); startRandom(); }, true],
-      ["Pick a question", function () { me("Pick a question"); pick = true; showList(); }]
+      ["Random order", function () { me("Random order"); T.ev("set", { grp: pickCh, mode: "random" }); startRandom(); }, true],
+      ["Pick a question", function () { me("Pick a question"); T.ev("set", { grp: pickCh, mode: "pick" }); pick = true; showList(); }]
     ]);
   }
   // The questions of the chosen chapter (or of all chapters), in the order of the bank.
@@ -287,7 +348,7 @@
   function excerpt(t) { t = String(t).replace(/\s+/g, " ").trim(); return t.length > 120 ? t.slice(0, 117).replace(/\s+\S*$/, "") + "\u2026" : t; }
   // The list of questions to pick from, with the outcome of the ones already tried.
   function showList() {
-    setBar(null); current = null;
+    leave(); setBar(null); current = null; T.ev("list", { grp: pickCh });
     var b = bubble("practice-listbox");
     b.appendChild(el("span", "practice-strong", "Pick a question"));
     var box = el("div", "practice-list"), lastCh = null;
@@ -305,7 +366,7 @@
     b.appendChild(box);
     var foot = el("div", "practice-list-foot");
     var rnd = el("button", "practice-btn", "Random order instead"); rnd.type = "button";
-    rnd.onclick = function () { lock(); me("Random order"); startRandom(); };
+    rnd.onclick = function () { lock(); me("Random order"); T.ev("set", { grp: pickCh, mode: "random" }); startRandom(); };
     var chg = el("button", "practice-btn", "Change chapter"); chg.type = "button";
     chg.onclick = function () { lock(); me("Change chapter"); menu(); };
     foot.append(rnd, chg); b.appendChild(foot);
@@ -314,13 +375,16 @@
   }
 
   function next() {
+    if (!queue.length) { leave(); if (mode === "mcq") T.ev("finish", { grp: pickCh, mode: "random", info: { done: score.done, right: score.right } }); }
     if (!queue.length) { say(mode === "mcq" ? "That was the last question of this set. You got " + score.right + " right out of " + score.done + "." : "That was the last exercise."); menu(); return; }
     current = queue.shift();
     if (mode === "mcq") ask(current); else exercise(current);
   }
 
   function ask(q) {
+    leave();
     attempts = []; promptShown = false;
+    seen = { q: q, t: Date.now(), done: false, mode: pick ? "pick" : "random" };
     var b = bubble();
     b.appendChild(el("span", "practice-tag", "Chapter " + q.ch + ", " + bank.chapters[q.ch] + (qNum[q.id] ? ", question " + qNum[q.id] + " of " + qTotal[q.ch] : "")));
     // Remember which wording is on screen for this try, then draw other numbers for the next time the question comes up.
@@ -336,14 +400,18 @@
     me(text); ta.value = ""; busy = true; lockBar(true);
     var w = wait();
     var q = current, first = attempts.length === 0, g = gen;
-    api("/api/mcq", { id: q.id, answer: text, v: q._v }).then(function (r) {
+    // With the answer travel: which try it is, the time taken, and the events that were waiting.
+    var sent = T.take(), stamp = T.stamp(), mine = seen && seen.q === q ? seen : null;
+    var a = { n: stamp.n, ct: stamp.ct, try: attempts.length + 1, ms: mine ? Date.now() - mine.t : null, mode: pick ? "pick" : "random" };
+    api("/api/mcq", { id: q.id, answer: text, v: q._v, a: a, log: T.meta(), ev: sent }).then(function (r) {
+      if (mine) { mine.t = Date.now(); mine.done = r.verdict === "correct"; }
       if (g !== gen) return;
       w.parentNode.remove();
       attempts.push(text);
       var verdict = r.verdict === "correct" || r.verdict === "partly" ? r.verdict : "incorrect";
       var b = bubble(verdict === "correct" ? "practice-ok" : verdict === "partly" ? "practice-mid" : "practice-bad");
       b.appendChild(el("span", "practice-strong", verdict === "correct" ? "Your answer is correct." : verdict === "partly" ? "Your answer is only partially correct." : "Your answer is not correct."));
-      if (first || verdict === "correct") b.appendChild(review(r.review, verdict === "correct" ? "Covered in:" : "Where to review:"));
+      if (first || verdict === "correct") b.appendChild(review(r.review, verdict === "correct" ? "Covered in:" : "Where to review:", q.id, verdict === "correct" ? "after a correct answer" : "after a first miss"));
       if (first) qRefs = topicsOf(r.review);
       results[q.id] = verdict === "correct" ? (first ? "ok" : "later") : "miss";
       if (first) { score.done++; if (verdict === "correct") { score.right++; score.streak++; } else score.streak = 0; updateScore(); }
@@ -355,10 +423,11 @@
         say("Still not right. Here is a prompt you can use with your own AI chatbot (ChatGPT / Claude / Gemini / etc.).");
         var task = (q._stem || q.stem) + (q.img ? " (The original question comes with a graph that I cannot paste here. Ask me to describe it if you need it.)" : "")
           + "\n\nMy answers so far, which were not correct:\n- " + attempts.join("\n- ");
-        showPrompt(tutorPrompt(task, qRefs, q.ch));
+        showPrompt(tutorPrompt(task, qRefs, q.ch), q.id);
       } else b.appendChild(el("div", "practice-note", "The prompt above is still there if you want it."));
       setBar("answer");
     }).catch(function (e) {
+      T.giveBack(sent); T.ev("error", { qid: q.id, info: { where: "checking an answer", code: e && (e.code || (e.status ? "http " + e.status : "no connection")) } });
       if (g !== gen) return;
       w.parentNode.remove(); say(errText(e)); lockBar(false);
     }).then(function () { if (g === gen) busy = false; });
@@ -477,6 +546,11 @@
       img.src = URL.createObjectURL(file);
     });
   }
+
+  // "open": the visitor arrived on this bot's section (through its link on the page, or a direct link).
+  var opened = false;
+  function arrived() { if (!opened && location.hash === "#practice-econ-333") { opened = true; T.ev("open"); } }
+  arrived(); window.addEventListener("hashchange", arrived);
 
   welcome();
 })();
