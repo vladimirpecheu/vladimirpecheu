@@ -64,6 +64,7 @@
 .practice-list-s { flex: 0 0 auto; font-size: 0.8rem; font-weight: 700; white-space: nowrap; }
 .practice-list-row.ok .practice-list-s { color: #2E7D4F; }
 .practice-list-row.later .practice-list-s { color: #A56A00; }
+.practice-list-row.main .practice-list-s { color: #2E7D4F; }
 .practice-list-row.miss .practice-list-s { color: #A3242B; }
 .practice-list-foot { display: flex; flex-wrap: wrap; gap: 0.45rem; }
 @media (max-width: 520px) {

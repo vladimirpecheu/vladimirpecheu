@@ -62,7 +62,7 @@
   }
   function track(a, qid, where, text) { a.addEventListener("click", function () { T.ev("link", { qid: qid, info: { where: where, text: text } }); }); }
 
-  var acked = false, gen = 0, password = "", bank = null, mode = null, queue = [], current = null, busy = false, attempts = [], promptShown = false, lastVerdicts = {}, qRefs = [], exRefs = [], exTries = 0;
+  var acked = false, gen = 0, password = "", bank = null, mode = null, queue = [], current = null, busy = false, attempts = [], missed = [], mainNoted = false, promptShown = false, lastVerdicts = {}, qRefs = [], exRefs = [], exTries = 0;
   // Picking a question: pick = true when the student chooses questions from the list; results = outcome per question; qNum = number of each question inside its chapter.
   var pick = false, pickCh = "all", results = {}, qNum = {}, qTotal = {};
   // Questions with numbers can have several variants (same question, other round numbers): qVar = the variant shown next for each of them.
@@ -154,9 +154,9 @@
       var submit = function () { login(pw.value.trim()); };
       go.onclick = submit; pw.addEventListener("keydown", function (e) { if (e.key === "Enter") submit(); });
       bar.append(pw, go);
-    } else if (kind === "answer" || kind === "hint") {
+    } else if (kind === "answer" || kind === "more" || kind === "hint") {
       var ta = el("textarea"); ta.rows = 1;
-      ta.placeholder = kind === "hint" ? "Ask about a part (e.g. \u201chint for part c\u201d), or type a new answer for it" : (attempts.length ? "Try again" : "Type your answer");
+      ta.placeholder = kind === "hint" ? "Ask about a part (e.g. \u201chint for part c\u201d), or type a new answer for it" : (kind === "more" ? "Explain more" : attempts.length ? "Try again" : "Type your answer");
       var send = el("button", "practice-btn primary", "Send"); send.type = "button";
       var submitA = function () { if (kind === "hint") sendHint(ta, send); else sendAnswer(ta, send); };
       send.onclick = submitA;
@@ -164,6 +164,7 @@
       ta.addEventListener("input", function () { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 144) + "px"; });
       bar.append(ta, send);
       if (kind === "answer") bar.appendChild(nextBtn(false));
+      if (kind === "more") bar.appendChild(nextBtn(true));
       ta.focus({ preventScroll: true });
     } else if (kind === "done") {
       // Correct answer: the box and Send are greyed out, "Next question" stays in the same place.
@@ -307,7 +308,7 @@
     leave(); T.ev("reset", { info: { done: score.done, right: score.right } });
     gen++; busy = false;
     if (!acked) { setBar(null); log.textContent = ""; gate(); return; }
-    setBar(null); current = null; queue = []; attempts = []; qRefs = []; lastVerdicts = {}; exRefs = []; exTries = 0; pick = false; results = {};
+    setBar(null); current = null; queue = []; attempts = []; missed = []; mainNoted = false; qRefs = []; lastVerdicts = {}; exRefs = []; exTries = 0; pick = false; results = {};
     score = { done: 0, right: 0, streak: 0 }; updateScore();
     log.textContent = "";
     say(INTRO);
@@ -359,7 +360,7 @@
       var row = el("button", "practice-list-row" + (r ? " " + r : "")); row.type = "button"; row.title = stemOf(q);
       row.appendChild(el("span", "practice-list-n", String(qNum[q.id])));
       row.appendChild(el("span", "practice-list-t", excerpt(stemOf(q))));
-      if (r) row.appendChild(el("span", "practice-list-s", r === "ok" ? "Correct" : r === "later" ? "Correct after a retry" : "Not correct yet"));
+      if (r) row.appendChild(el("span", "practice-list-s", r === "ok" ? "Correct" : r === "later" ? "Correct after a retry" : r === "main" ? "Correct on the outcome" : "Not correct yet"));
       row.onclick = function () { lock(); me("Question " + qNum[q.id] + (pickCh === "all" ? " of Chapter " + q.ch : "")); current = q; ask(q); };
       box.appendChild(row);
     });
@@ -383,7 +384,7 @@
 
   function ask(q) {
     leave();
-    attempts = []; promptShown = false;
+    attempts = []; missed = []; mainNoted = false; promptShown = false;
     seen = { q: q, t: Date.now(), done: false, mode: pick ? "pick" : "random" };
     var b = bubble();
     b.appendChild(el("span", "practice-tag", "Chapter " + q.ch + ", " + bank.chapters[q.ch] + (qNum[q.id] ? ", question " + qNum[q.id] + " of " + qTotal[q.ch] : "")));
@@ -403,26 +404,40 @@
     // With the answer travel: which try it is, the time taken, and the events that were waiting.
     var sent = T.take(), stamp = T.stamp(), mine = seen && seen.q === q ? seen : null;
     var a = { n: stamp.n, ct: stamp.ct, try: attempts.length + 1, ms: mine ? Date.now() - mine.t : null, mode: pick ? "pick" : "random" };
-    api("/api/mcq", { id: q.id, answer: text, v: q._v, a: a, log: T.meta(), ev: sent }).then(function (r) {
-      if (mine) { mine.t = Date.now(); mine.done = r.verdict === "correct"; }
+    api("/api/mcq", { id: q.id, answer: text, v: q._v, levels: 4, a: a, log: T.meta(), ev: sent }).then(function (r) {
+      // Four verdicts: correct, mostly (right on the outcome, but part of the process or mechanism is missing), partly, incorrect.
+      var verdict = ["correct", "mostly", "partly"].indexOf(r.verdict) >= 0 ? r.verdict : "incorrect";
+      var good = verdict === "correct" || verdict === "mostly";
+      if (mine) { mine.t = Date.now(); mine.done = good; }
       if (g !== gen) return;
       w.parentNode.remove();
       attempts.push(text);
-      var verdict = r.verdict === "correct" || r.verdict === "partly" ? r.verdict : "incorrect";
-      var b = bubble(verdict === "correct" ? "practice-ok" : verdict === "partly" ? "practice-mid" : "practice-bad");
-      b.appendChild(el("span", "practice-strong", verdict === "correct" ? "Your answer is correct." : verdict === "partly" ? "Your answer is only partially correct." : "Your answer is not correct."));
-      if (first || verdict === "correct") b.appendChild(review(r.review, verdict === "correct" ? "Covered in:" : "Where to review:", q.id, verdict === "correct" ? "after a correct answer" : "after a first miss"));
+      var b = bubble(good ? "practice-ok" : verdict === "partly" ? "practice-mid" : "practice-bad");
+      b.appendChild(el("span", "practice-strong", verdict === "correct" ? "Your answer is correct." : verdict === "mostly" ? "Your answer is correct on the outcome. Make sure you fully understand the process or mechanism behind it."
+        : verdict === "partly" ? "Your answer is only partially correct." : "Your answer is not correct."));
+      if (first || verdict === "correct" || (verdict === "mostly" && !mainNoted)) b.appendChild(review(r.review,
+        verdict === "correct" ? "Covered in:" : verdict === "mostly" ? "To review it, see:" : "Where to review:", q.id,
+        verdict === "correct" ? "after a correct answer" : verdict === "mostly" ? "after an answer right on the outcome" : "after a first miss"));
       if (first) qRefs = topicsOf(r.review);
-      results[q.id] = verdict === "correct" ? (first ? "ok" : "later") : "miss";
-      if (first) { score.done++; if (verdict === "correct") { score.right++; score.streak++; } else score.streak = 0; updateScore(); }
+      // The list keeps the best result so far: correct, then correct on the outcome, then not correct yet.
+      var was = results[q.id];
+      if (verdict === "correct") results[q.id] = first ? "ok" : "later";
+      else if (verdict === "mostly") results[q.id] = "main";
+      else if (was !== "main") results[q.id] = "miss";
+      if (first) { score.done++; if (good) { score.right++; score.streak++; } else score.streak = 0; updateScore(); }
       if (verdict === "correct") { setBar("done"); return; }
-      if (first) say("Have a look at the slides, then try again here. If you are still stuck after that, I will give you a prompt for your own AI chatbot (ChatGPT / Claude / Gemini / etc.).");
+      if (verdict === "mostly") {
+        if (!mainNoted) { mainNoted = true; say("You can go to the next question, or try again here with the full explanation."); }
+        setBar("more"); return;
+      }
+      missed.push(text);
+      if (missed.length === 1) say("Have a look at the slides, then try again here. If you are still stuck after that, I will give you a prompt for your own AI chatbot (ChatGPT / Claude / Gemini / etc.).");
       else if (!promptShown) {
         // Still not right after looking at the slides: offer the prompt for the student's own AI chatbot.
         promptShown = true;
         say("Still not right. Here is a prompt you can use with your own AI chatbot (ChatGPT / Claude / Gemini / etc.).");
         var task = (q._stem || q.stem) + (q.img ? " (The original question comes with a graph that I cannot paste here. Ask me to describe it if you need it.)" : "")
-          + "\n\nMy answers so far, which were not correct:\n- " + attempts.join("\n- ");
+          + "\n\nMy answers so far, which were not correct:\n- " + missed.join("\n- ");
         showPrompt(tutorPrompt(task, qRefs, q.ch), q.id);
       } else b.appendChild(el("div", "practice-note", "The prompt above is still there if you want it."));
       setBar("answer");
