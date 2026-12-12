@@ -235,7 +235,10 @@
   }
   // The graph videos: one button per video, then the video in the chat with a way back to the list or on to the questions.
   function startFromVideos() { pauseVideos(); T.ev("start"); log.textContent = ""; gate(); }
-  function pauseVideos() { log.querySelectorAll("video").forEach(function (x) { try { x.pause(); } catch (e) {} }); }
+  // How far each video was watched, for the usage data: the furthest point reached, sent when the student moves on or leaves the page.
+  var watching = [];
+  function pauseVideos() { watching.forEach(function (w) { try { w.v.pause(); } catch (e) {} w.report(); }); }
+  window.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") watching.forEach(function (w) { w.report(); }); }, true);
   function videoMenu() {
     var list = VIDEOS.map(function (x) { return [x[1], function () { playVideo(x); }]; });
     list.push(["Start practicing", startFromVideos, true]);
@@ -247,6 +250,14 @@
     var b = bubble("practice-q practice-videobox");
     var v = el("video"); v.controls = true; v.preload = "metadata"; v.playsInline = true; v.setAttribute("playsinline", "");
     v.poster = VID + x[0] + ".jpg"; v.src = VID + x[0] + ".mp4";
+    var far = 0, sentAt = 0;
+    var w = { v: v, report: function () {
+      if (!v.duration || far <= sentAt + 1) return;
+      sentAt = far; T.ev("video_progress", { ms: Math.round(far * 1000), info: { name: x[0], pct: Math.min(100, Math.round(100 * far / v.duration)) } });
+    } };
+    v.addEventListener("timeupdate", function () { if (v.currentTime > far) far = v.currentTime; });
+    v.addEventListener("ended", function () { far = v.duration || far; T.ev("video_end", { info: { name: x[0] } }); w.report(); });
+    watching.push(w);
     b.appendChild(v);
     choices([["Another video", function () { pauseVideos(); videoMenu(); }], ["Start practicing", startFromVideos, true]]);
     showTop(b);
