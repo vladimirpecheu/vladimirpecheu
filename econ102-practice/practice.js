@@ -15,17 +15,17 @@
   // Graph videos, offered next to "Start practicing" on the first screen. The files (.mp4 and a .jpg cover) are in econ102-videos/.
   var VID = "econ102-videos/";
   var VIDEOS = [
-    ["reading-the-graph", "Reading a firm's graph: marginal vs average"],
-    ["why-mr-equals-mc", "Why the firm produces where MR = MC"],
-    ["rewriting-profit", "Rewriting profit: from TR − TC to Q × (P − ATC)"],
-    ["horizontal-demand", "Why demand is horizontal in perfect competition"],
-    ["profit-max-perfect-competition", "Profit maximization: perfectly competitive firm"],
-    ["three-firms", "Same price, different costs: three firms"],
-    ["long-run-adjustment", "Long-run adjustment: entry and exit"],
-    ["downward-demand", "Why demand slopes down in monopolistic competition"],
-    ["profit-max-monopolistic-competition", "Profit maximization: monopolistically competitive firm"]
+    ["horizontal-demand", "1. Why demand is horizontal in perfect competition"],
+    ["reading-the-graph", "2. Reading a firm's graph: marginal vs average"],
+    ["why-mr-equals-mc", "3. Why the firm produces where MR = MC"],
+    ["rewriting-profit", "4. Rewriting profit: from TR − TC to Q × (P − ATC)"],
+    ["profit-max-perfect-competition", "5. Profit maximization: perfectly competitive firm"],
+    ["three-firms", "6. Same price, different costs: three firms"],
+    ["long-run-adjustment", "7. Long-run adjustment: entry and exit"],
+    ["downward-demand", "8. Why demand slopes down in monopolistic competition"],
+    ["profit-max-monopolistic-competition", "9. Profit maximization: monopolistically competitive firm"]
   ];
-  var VIDEO_INTRO = "Short animations that solve the graphs you need to know for the written part of the final and more.\nHow to watch them: In every video each step opens with a sound and a question. Pause the video and try to answer it before the explanation appears.\n\nPick a video below:";
+  var VIDEO_INTRO = "Short animations that solve the graphs you need to know for the written part of the final and more.\nHow to watch them: In every video each step opens with a sound and a question. Pause the video and try to answer it before the explanation appears.\n\nThe videos go from the basics to the harder ones: if you are new to these graphs, start with video 1 and go in order.\n\nPick a video below:";
 
   // An extra sentence for the "Before you start" box, for example to tell students that their answers are recorded. Empty = no sentence.
   var NOTICE = "";
