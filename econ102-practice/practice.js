@@ -12,6 +12,21 @@
   var GATE = "The questions here come from the MyLab problem sets and are like the multiple choice questions on the final exam. They are included to guide your preparation as well as possible. In the questions with numbers, the numbers may be different from the ones in MyLab, and they change after a reset. This is a beta version: if you think the bot is wrong about an answer, please let me know.";
   var TEXTBOOK = "Microeconomics by Glenn Hubbard and Anthony Patrick O'Brien, published by Pearson";
 
+  // Graph videos, offered next to "Start practicing" on the first screen. The files (.mp4 and a .jpg cover) are in econ102-videos/.
+  var VID = "econ102-videos/";
+  var VIDEOS = [
+    ["reading-the-graph", "Reading a firm's graph: marginal vs average"],
+    ["why-mr-equals-mc", "Why the firm produces where MR = MC"],
+    ["rewriting-profit", "Rewriting profit: from TR − TC to Q × (P − ATC)"],
+    ["horizontal-demand", "Why demand is horizontal in perfect competition"],
+    ["profit-max-perfect-competition", "Profit maximization: perfectly competitive firm"],
+    ["three-firms", "Same price, different costs: three firms"],
+    ["long-run-adjustment", "Long-run adjustment: entry and exit"],
+    ["downward-demand", "Why demand slopes down in monopolistic competition"],
+    ["profit-max-monopolistic-competition", "Profit maximization: monopolistically competitive firm"]
+  ];
+  var VIDEO_INTRO = "Short animations that solve the graphs you need to know for the written part of the final and more.\nHow to watch them: In every video each step opens with a sound and a question. Pause the video and try to answer it before the explanation appears.\n\nPick a video below:";
+
   // An extra sentence for the "Before you start" box, for example to tell students that their answers are recorded. Empty = no sentence.
   var NOTICE = "";
 
@@ -214,7 +229,28 @@
     var wrap = el("div", "practice-choices practice-welcome");
     var b = el("button", "practice-btn primary", "Start practicing"); b.type = "button";
     b.onclick = function () { T.ev("start"); log.textContent = ""; gate(); };
-    wrap.appendChild(b); log.appendChild(wrap);
+    var v = el("button", "practice-btn primary", "Watch graph videos"); v.type = "button";
+    v.onclick = function () { T.ev("videos"); log.textContent = ""; say(VIDEO_INTRO); videoMenu(); };
+    wrap.append(b, v); log.appendChild(wrap);
+  }
+  // The graph videos: one button per video, then the video in the chat with a way back to the list or on to the questions.
+  function startFromVideos() { pauseVideos(); T.ev("start"); log.textContent = ""; gate(); }
+  function pauseVideos() { log.querySelectorAll("video").forEach(function (x) { try { x.pause(); } catch (e) {} }); }
+  function videoMenu() {
+    var list = VIDEOS.map(function (x) { return [x[1], function () { playVideo(x); }]; });
+    list.push(["Start practicing", startFromVideos, true]);
+    choices(list);
+  }
+  function playVideo(x) {
+    pauseVideos();
+    me(x[1]); T.ev("video", { info: { name: x[0] } });
+    var b = bubble("practice-q practice-videobox");
+    var v = el("video"); v.controls = true; v.preload = "metadata"; v.playsInline = true; v.setAttribute("playsinline", "");
+    v.poster = VID + x[0] + ".jpg"; v.src = VID + x[0] + ".mp4";
+    b.appendChild(v);
+    choices([["Another video", function () { pauseVideos(); videoMenu(); }], ["Start practicing", startFromVideos, true]]);
+    showTop(b);
+    try { var pr = v.play(); if (pr && pr.catch) pr.catch(function () {}); } catch (e) {}
   }
   function load(back) {
     say("Loading the questions...");

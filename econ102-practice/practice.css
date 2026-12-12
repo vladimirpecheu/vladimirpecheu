@@ -33,3 +33,6 @@
 #practice102 .practice-confirm { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 1.1rem; width: 100%; }
 #practice102 .practice-confirm[hidden] { display: none; }
 #practice102 .practice-confirm span { flex: 1 1 14rem; color: var(--ink); }
+
+/* Graph videos inside the chat. */
+.practice-videobox video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: #fff; border: 1px solid var(--rule); }
