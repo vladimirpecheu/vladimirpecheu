@@ -84,9 +84,6 @@
 .practice-wrow input:disabled, .practice-wrow select:disabled { background: var(--paper); }
 .practice-wrow .practice-pill { margin-left: 0; }
 .practice-wbtns { display: flex; flex-wrap: wrap; gap: 0.45rem; margin-top: 0.55rem; }
-.practice-eq { margin-top: 0.5rem; font-size: 0.9rem; color: var(--muted); white-space: normal; }
-.practice-eq summary { cursor: pointer; }
-.practice-eq div { margin: 0.2rem 0 0 1rem; color: var(--ink); }
 @media (max-width: 520px) {
   .practice-wrow { grid-template-columns: minmax(0, 1fr) 6.5rem; }
   .practice-wlab { grid-column: 1 / -1; }

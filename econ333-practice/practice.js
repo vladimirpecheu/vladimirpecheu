@@ -299,7 +299,7 @@
     leave(); setBar(null); current = null; pick = false;
     say("What do you want to practice?");
     var hasWritten = !!(bank && bank.written && bank.written.length);
-    choices([["MCQ", function () { pickChapter("mcq"); }, true], ["Written Questions", function () { writtenStart(); }, false, !hasWritten]]);
+    choices([["MCQ", function () { pickChapter("mcq"); }, true], ["Written Questions", function () { writtenStart(); }, true, !hasWritten]]);
   }
   // Reset: back to a clean start (empty conversation, score at zero, MCQ / Written Questions menu).
   function reset() {
@@ -573,7 +573,7 @@
   var W_DISCLAIMER = [
     "These are new versions of the two written problems of the final: the same questions, with other lines and other numbers. Work them out on paper as you will on the final, then type your numbers here.",
     "Some computations here can be more complicated than on the final. On the final, the numbers will be easier, and calculators are not allowed.",
-    "I only check numbers: I tell you whether each one is correct or not correct. I cannot grade written answers or what you draw on the graph. For those parts, I tell you where to find the answer in the slides. I never give the solutions."
+    "The bot only checks numbers: it tells you whether each one is correct or not correct. It cannot grade written answers or what you draw on the graph. For those parts, it tells you where to find the answer in the slides. It never gives the solutions."
   ];
   function writtenStart() {
     leave(); setBar(null); current = null; mode = "written";
@@ -627,11 +627,6 @@
         b.appendChild(el("span", "practice-strong", d.title + " (" + d.points + " points)"));
         b.appendChild(document.createTextNode(d.intro));
         if (d.graph) b.appendChild(graph(d.graph));
-        if (d.equations) {
-          var det = el("details", "practice-eq"), sm = el("summary", "", "Equations of the lines (to check how you read the graph)");
-          det.append(sm, el("div", "", "Demand: " + d.equations.D), el("div", "", "Supply: " + d.equations.S));
-          b.appendChild(det);
-        }
         scrollDown();
         showPart();
       })
