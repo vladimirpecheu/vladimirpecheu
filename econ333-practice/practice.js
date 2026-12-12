@@ -298,9 +298,8 @@
   function menu() {
     leave(); setBar(null); current = null; pick = false;
     say("What do you want to practice?");
-    choices([["MCQ", function () { pickChapter("mcq"); }, true]]);
-    var written = el("button", "practice-btn", "Written Questions"); written.type = "button"; written.disabled = true;
-        var last = log.lastChild; if (last) last.appendChild(written);
+    var hasWritten = !!(bank && bank.written && bank.written.length);
+    choices([["MCQ", function () { pickChapter("mcq"); }, true], ["Written Questions", function () { writtenStart(); }, false, !hasWritten]]);
   }
   // Reset: back to a clean start (empty conversation, score at zero, MCQ / Written Questions menu).
   function reset() {
@@ -308,7 +307,7 @@
     leave(); T.ev("reset", { info: { done: score.done, right: score.right } });
     gen++; busy = false;
     if (!acked) { setBar(null); log.textContent = ""; gate(); return; }
-    setBar(null); current = null; queue = []; attempts = []; missed = []; mainNoted = false; qRefs = []; lastVerdicts = {}; exRefs = []; exTries = 0; pick = false; results = {};
+    setBar(null); current = null; queue = []; attempts = []; missed = []; mainNoted = false; qRefs = []; lastVerdicts = {}; exRefs = []; exTries = 0; pick = false; results = {}; wv = null;
     score = { done: 0, right: 0, streak: 0 }; updateScore();
     log.textContent = "";
     say(INTRO);
@@ -469,15 +468,19 @@
     svg.setAttribute("viewBox", "0 0 " + W + " " + H);
     svg.setAttribute("role", "img"); svg.setAttribute("aria-label", "Supply and demand graph");
     function add(tag, at, txt) { var e = document.createElementNS(ns, tag); for (var k in at) e.setAttribute(k, at[k]); if (txt != null) e.textContent = txt; svg.appendChild(e); }
-    for (var x = 0; x <= g.xmax; x += g.minor) add("line", { x1: X(x), y1: Y(0), x2: X(x), y2: Y(g.ymax), stroke: x % g.xstep ? "#ECEEF2" : "#C9CDD6" });
-    for (var y = 0; y <= g.ymax; y += g.minor) add("line", { x1: X(0), y1: Y(y), x2: X(g.xmax), y2: Y(y), stroke: y % g.ystep ? "#ECEEF2" : "#C9CDD6" });
+    var mx = g.minorX || g.minor, my = g.minorY || g.minor;
+    for (var x = 0; x <= g.xmax; x += mx) add("line", { x1: X(x), y1: Y(0), x2: X(x), y2: Y(g.ymax), stroke: x % g.xstep ? "#DCE0E7" : "#AEB5C2" });
+    for (var y = 0; y <= g.ymax; y += my) add("line", { x1: X(0), y1: Y(y), x2: X(g.xmax), y2: Y(y), stroke: y % g.ystep ? "#DCE0E7" : "#AEB5C2" });
     add("line", { x1: X(0), y1: Y(0), x2: X(g.xmax), y2: Y(0), stroke: "#1B2233", "stroke-width": 1.5 });
     add("line", { x1: X(0), y1: Y(0), x2: X(0), y2: Y(g.ymax), stroke: "#1B2233", "stroke-width": 1.5 });
     for (x = 0; x <= g.xmax; x += g.xstep) add("text", { x: X(x), y: Y(0) + 18, "text-anchor": "middle", "font-size": 12, fill: "#1B2233" }, x);
     for (y = g.ystep; y <= g.ymax; y += g.ystep) add("text", { x: X(0) - 6, y: Y(y) + 4, "text-anchor": "end", "font-size": 12, fill: "#1B2233" }, y);
     g.lines.forEach(function (l) {
       add("line", { x1: X(l.pts[0]), y1: Y(l.pts[1]), x2: X(l.pts[2]), y2: Y(l.pts[3]), stroke: l.color, "stroke-width": 2.5 });
-      add("text", { x: X(l.pts[2]) - 4, y: Y(l.pts[3]) - 8, "font-size": 15, "font-weight": 700, fill: l.color }, l.label);
+      // The name of the line next to its end, kept inside the frame.
+      var lx = X(l.pts[2]) - 4, ly = Y(l.pts[3]) - 8;
+      if (ly < 18) { ly = Y(l.pts[3]) + 16; lx = X(l.pts[2]) + 6; if (lx > W - 14) lx = X(l.pts[2]) - 18; }
+      add("text", { x: lx, y: ly, "font-size": 15, "font-weight": 700, fill: l.color }, l.label);
     });
     return svg;
   }
@@ -560,6 +563,187 @@
       img.onerror = reject;
       img.src = URL.createObjectURL(file);
     });
+  }
+
+  // ---------------------------------------------------------------- Written questions
+  // New versions of the two written problems of the final (same questions, other lines and numbers).
+  // The bot only checks the numbers: each one is correct or not correct. For the parts that need a written answer
+  // (or a drawing on the graph), it says it cannot grade them and gives the slides. It never gives the solutions.
+  var wv = null, wAcked = false;
+  var W_DISCLAIMER = [
+    "These are new versions of the two written problems of the final: the same questions, with other lines and other numbers. Work them out on paper as you will on the final, then type your numbers here.",
+    "Some computations here can be more complicated than on the final. On the final, the numbers will be easier, and calculators are not allowed.",
+    "I only check numbers: I tell you whether each one is correct or not correct. I cannot grade written answers or what you draw on the graph. For those parts, I tell you where to find the answer in the slides. I never give the solutions."
+  ];
+  function writtenStart() {
+    leave(); setBar(null); current = null; mode = "written";
+    me("Written Questions");
+    if (wAcked) { chooseProblem(); return; }
+    var b = bubble();
+    b.appendChild(el("span", "practice-strong", "Before you start the written questions"));
+    W_DISCLAIMER.forEach(function (t, i) { b.appendChild(el("p", i ? "practice-wpara" : "practice-wpara first", t)); });
+    var go = el("button", "practice-btn primary", "Continue"); go.type = "button";
+    go.onclick = function () { go.disabled = true; wAcked = true; chooseProblem(); };
+    var row = el("div", "practice-gate"); row.appendChild(go); b.appendChild(row);
+    scrollDown();
+  }
+  // "P^W" -> P with a superscript W.
+  function rich(parent, text) {
+    String(text).split(/(P\^[A-Z])/).forEach(function (bit) {
+      var m = /^P\^([A-Z])$/.exec(bit);
+      if (m) { parent.appendChild(document.createTextNode("P")); parent.appendChild(el("sup", "", m[1])); }
+      else if (bit) parent.appendChild(document.createTextNode(bit));
+    });
+    return parent;
+  }
+  function problemName(P) { return "Problem " + (P.id === "w1" ? 1 : 2) + ": " + P.title + " (" + P.points + " points)"; }
+  function chooseProblem() {
+    say("Which problem?");
+    choices(bank.written.map(function (P, i) { return [problemName(P), function () { me(problemName(P)); newVersion(P); }, i === 0]; }));
+  }
+  // A version the student has not seen yet (remembered in this browser), at random.
+  function pickVersion(P) {
+    var k = "econ333-wseen-" + P.id, seenV = [];
+    try { seenV = JSON.parse(localStorage.getItem(k) || "[]"); } catch (e) { seenV = []; }
+    if (!Array.isArray(seenV)) seenV = [];
+    var free = []; for (var i = 0; i < P.count; i++) if (seenV.indexOf(i) < 0) free.push(i);
+    if (!free.length) { seenV = []; for (i = 0; i < P.count; i++) free.push(i); }
+    var v = free[Math.floor(Math.random() * free.length)];
+    seenV.push(v); try { localStorage.setItem(k, JSON.stringify(seenV)); } catch (e) {}
+    return v;
+  }
+  function newVersion(P) {
+    leave(); setBar(null);
+    var v = pickVersion(P), g = gen, w = wait("Loading a new version...");
+    fetch(API + "/api/written?p=" + encodeURIComponent(P.id) + "&v=" + v, { headers: { "x-class-password": password } })
+      .then(function (res) { return res.json().then(function (d) { if (!res.ok) { var e = new Error(d.error || "error"); e.code = d.error; e.status = res.status; throw e; } return d; }); })
+      .then(function (d) {
+        if (g !== gen) return;
+        w.parentNode.remove();
+        wv = { P: P, d: d, i: 0, done: 0, right: 0 };
+        T.ev("wnew", { grp: P.id.toUpperCase(), mode: "written", v: v });
+        var b = bubble();
+        b.appendChild(el("span", "practice-tag", "Problem " + (P.id === "w1" ? 1 : 2) + ", version " + (v + 1) + " of " + P.count));
+        b.appendChild(el("span", "practice-strong", d.title + " (" + d.points + " points)"));
+        b.appendChild(document.createTextNode(d.intro));
+        if (d.graph) b.appendChild(graph(d.graph));
+        if (d.equations) {
+          var det = el("details", "practice-eq"), sm = el("summary", "", "Equations of the lines (to check how you read the graph)");
+          det.append(sm, el("div", "", "Demand: " + d.equations.D), el("div", "", "Supply: " + d.equations.S));
+          b.appendChild(det);
+        }
+        scrollDown();
+        showPart();
+      })
+      .catch(function (e) {
+        T.ev("error", { info: { where: "loading a written question", code: e && (e.code || (e.status ? "http " + e.status : "no connection")) } });
+        if (g !== gen) return;
+        w.parentNode.remove(); say(errText(e));
+        choices([["Try again", function () { newVersion(P); }, true], ["Back to the menu", function () { menu(); }]]);
+      });
+  }
+  function showPart() {
+    var W = wv; if (!W) return;
+    var part = W.d.parts[W.i];
+    if (!part) { endVersion(); return; }
+    if (part.before) rich(bubble(), part.before);
+    var b = bubble("practice-wpart");
+    b.appendChild(el("span", "practice-tag", "Part " + part.label + ", " + part.pts + (part.pts === 1 ? " point" : " points")));
+    b.appendChild(rich(el("div", "practice-wtext"), part.text));
+    var qid = W.P.id + "-" + part.id, nextLabel = W.i + 1 < W.d.parts.length ? "Next part" : "Finish this version";
+    var goNext = function () { if (W !== wv) return; W.i++; showPart(); };
+    if (part.grade === "none") {
+      T.ev("wpart", { grp: W.P.id.toUpperCase(), mode: "written", qid: qid, v: W.d.v });
+      var n = el("div", "practice-review");
+      n.appendChild(el("strong", "", "I cannot grade this part."));
+      b.appendChild(n);
+      b.appendChild(review(part.review, "You will find the answer in:", qid, "written, part not graded"));
+      scrollDown();
+      choices([[nextLabel, goNext, true]]);
+      return;
+    }
+    // Number boxes, one per number asked.
+    var form = el("div", "practice-wform"), inputs = {}, pills = {};
+    part.fields.forEach(function (f) {
+      var row = el("label", "practice-wrow"), lab = rich(el("span", "practice-wlab"), f.label), inp;
+      if (f.kind === "dir") {
+        inp = el("select");
+        [["", "Choose"], ["better", "better off"], ["worse", "worse off"]].forEach(function (o) { var op = el("option", "", o[1]); op.value = o[0]; inp.appendChild(op); });
+      } else {
+        inp = el("input"); inp.type = "text"; inp.inputMode = "decimal"; inp.autocomplete = "off"; inp.spellcheck = false;
+        inp.placeholder = f.kind === "pct" ? "in %" : "number";
+      }
+      var pill = el("span", "practice-pill");
+      row.append(lab, inp, pill); form.appendChild(row);
+      inputs[f.id] = inp; pills[f.id] = pill;
+    });
+    var btns = el("div", "practice-wbtns");
+    var check = el("button", "practice-btn primary", "Check"); check.type = "button";
+    var nxt = el("button", "practice-btn practice-wnext", nextLabel); nxt.type = "button";
+    btns.append(check, nxt); form.appendChild(btns);
+    b.appendChild(form);
+    var tries = 0, solved = false, shownAt = Date.now(), reviewShown = false;
+    var doCheck = function () {
+      if (busy || solved || W !== wv) return;
+      var values = {}, any = false;
+      part.fields.forEach(function (f) { values[f.id] = inputs[f.id].value.trim(); if (values[f.id]) any = true; });
+      if (!any) { inputs[part.fields[0].id].focus(); return; }
+      busy = true; check.disabled = true;
+      var g = gen, sent = T.take(), stamp = T.stamp();
+      var a = { n: stamp.n, ct: stamp.ct, try: tries + 1, ms: Date.now() - shownAt };
+      api("/api/wcheck", { p: W.P.id, v: W.d.v, part: part.id, values: values, a: a, log: T.meta(), ev: sent }).then(function (r) {
+        if (g !== gen || W !== wv) return;
+        tries++; shownAt = Date.now();
+        part.fields.forEach(function (f) {
+          var st = r.fields[f.id];
+          pills[f.id].className = "practice-pill " + (st === "correct" ? "correct" : st === "incorrect" ? "incorrect" : "missing");
+          pills[f.id].textContent = st === "correct" ? "Correct" : st === "incorrect" ? "Not correct" : st === "unreadable" ? "Not a number" : "Missing";
+        });
+        if (tries === 1) { W.done++; if (r.ok) W.right++; }
+        var out = bubble(r.ok ? "practice-ok" : "practice-bad");
+        if (r.ok) {
+          solved = true;
+          part.fields.forEach(function (f) { inputs[f.id].disabled = true; });
+          out.appendChild(el("span", "practice-strong", part.fields.length > 1 ? "All correct." : "Correct."));
+          if (part.grade === "mixed") {
+            if (part.note) out.appendChild(el("div", "practice-note", part.note));
+            out.appendChild(review(part.review, "You will find the rest of the answer in:", qid, "written, part partly graded"));
+          }
+          nxt.classList.add("primary"); nxt.focus({ preventScroll: true });
+        } else {
+          var wrong = part.fields.filter(function (f) { return r.fields[f.id] !== "correct"; });
+          out.appendChild(el("span", "practice-strong", part.fields.length > 1 ? "Not correct yet: " + wrong.length + " of " + part.fields.length + " numbers to redo." : "Not correct."));
+          if (!reviewShown) { reviewShown = true; out.appendChild(review(part.review, "Where to review:", qid, "written, after a miss")); }
+          else out.appendChild(el("div", "practice-note", "Change the numbers marked Not correct above and check again."));
+          check.disabled = false;
+        }
+        scrollDown();
+      }).catch(function (e) {
+        T.giveBack(sent); T.ev("error", { qid: qid, info: { where: "checking a written question", code: e && (e.code || (e.status ? "http " + e.status : "no connection")) } });
+        if (g !== gen) return;
+        say(errText(e)); check.disabled = false;
+      }).then(function () { if (g === gen) busy = false; });
+    };
+    check.onclick = doCheck;
+    form.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); doCheck(); } });
+    nxt.onclick = function () {
+      if (busy || W !== wv) return;
+      if (!tries) T.ev("skip", { grp: W.P.id.toUpperCase(), mode: "written", qid: qid, v: W.d.v, try: 1, ms: Date.now() - shownAt });
+      check.disabled = true; nxt.disabled = true; part.fields.forEach(function (f) { inputs[f.id].disabled = true; });
+      goNext();
+    };
+    scrollDown();
+    inputs[part.fields[0].id].focus({ preventScroll: true });
+  }
+  function endVersion() {
+    var W = wv; if (!W) return;
+    T.ev("finish", { grp: W.P.id.toUpperCase(), mode: "written", v: W.d.v, info: { done: W.done, right: W.right } });
+    say("That was the last part of this version." + (W.done ? " Parts with all numbers right on the first check: " + W.right + " of " + W.done + "." : ""));
+    var other = bank.written.filter(function (P) { return P.id !== W.P.id; })[0];
+    var list = [["New version of this problem", function () { me("New version of this problem"); newVersion(W.P); }, true]];
+    if (other) list.push([problemName(other), function () { me(problemName(other)); newVersion(other); }]);
+    list.push(["Back to the menu", function () { me("Back to the menu"); wv = null; menu(); }]);
+    choices(list);
   }
 
   // "open": the visitor arrived on this bot's section (through its link on the page, or a direct link).
