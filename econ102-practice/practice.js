@@ -7,7 +7,7 @@
   var root = document.getElementById("practice102");
   if (!root) return;
 
-  var INTRO = "I will ask you multiple choice questions from the MyLab problem sets, like the ones on the final.\n\nYou get two tries per question. I only say whether your answer is correct. I never give the answers.\n\nFirst answer not correct: I tell you where to look in the lecture notes.\nSecond answer not correct: the question closes and I give you a prompt for your own AI chatbot (ChatGPT / Claude / Gemini / etc.).\n\nReset (top right) reopens every question. Questions with numbers come back with new numbers, so work out each answer rather than remembering it.";
+  var INTRO = "I will ask you multiple choice questions from the MyLab problem sets, like the ones on the final.\n\nYou get two tries per question. I only say whether your answer is correct. I never give the answers.\n\nFirst answer not correct: I tell you where to look in the lecture notes, and for some questions which graph video explains it.\nSecond answer not correct: the question closes and I give you a prompt for your own AI chatbot (ChatGPT / Claude / Gemini / etc.).\n\nReset (top right) reopens every question. Questions with numbers come back with new numbers, so work out each answer rather than remembering it.";
   // Shown once, after the student presses "Start practicing": the student ticks the box, then continues.
   var GATE = "The questions here come from the MyLab problem sets and are like the multiple choice questions on the final exam. They are included to guide your preparation as well as possible. In the questions with numbers, the numbers may be different from the ones in MyLab, and they change after a reset. This is a beta version: if you think the bot is wrong about an answer, please let me know.";
   var TEXTBOOK = "Microeconomics by Glenn Hubbard and Anthony Patrick O'Brien, published by Pearson";
@@ -27,6 +27,17 @@
     ["profit-max-monopolistic-competition", "10. Profit maximization: monopolistically competitive firm"]
   ];
   var VIDEO_INTRO = "Short animations that solve the graphs you need to know for the written part of the final and more.\nHow to watch them: In every video each step opens with a sound and a question. Pause the video and try to answer it before the explanation appears.\n\nThe videos go from the basics to the harder ones: if you are new to these graphs, start with video 1 and go in order.\n\nPick a video below:";
+  // Questions whose answer is explained in one of the videos: after a wrong answer, the bot offers that video.
+  // Question id: [video file name, the steps that answer it ("" = the whole video)].
+  var QVIDEO = {
+    "ps10-02": ["rewriting-profit", "step 3"],
+    "ps10-05": ["cost-curve-shapes", "step 4"],
+    "ps10-06": ["cost-curve-shapes", "steps 2 and 3"],
+    "ps10-07": ["horizontal-demand", ""],
+    "ps10-08": ["why-mr-equals-mc", ""],
+    "ps10-09": ["profit-max-perfect-competition", "steps 1 and 2"],
+    "ps10-10": ["why-mr-equals-mc", ""]
+  };
 
   // An extra sentence for the "Before you start" box, for example to tell students that their answers are recorded. Empty = no sentence.
   var NOTICE = "";
@@ -245,24 +256,52 @@
     list.push(["Start practicing", startFromVideos, true]);
     choices(list);
   }
+  // A video with its usage data: how far it was watched, and whether it was watched to the end. qid: the question it was opened from, if any.
+  function player(x, qid) {
+    var v = el("video"); v.controls = true; v.preload = "metadata"; v.playsInline = true; v.setAttribute("playsinline", "");
+    v.poster = VID + x[0] + ".jpg"; v.src = VID + x[0] + ".mp4";
+    var far = 0, sentAt = 0, q = qid ? { qid: qid } : {};
+    var w = { v: v, report: function () {
+      if (!v.duration || far <= sentAt + 1) return;
+      sentAt = far; T.ev("video_progress", Object.assign({ ms: Math.round(far * 1000), info: { name: x[0], pct: Math.min(100, Math.round(100 * far / v.duration)) } }, q));
+    } };
+    v.addEventListener("timeupdate", function () { if (v.currentTime > far) far = v.currentTime; });
+    v.addEventListener("ended", function () { far = v.duration || far; T.ev("video_end", Object.assign({ info: { name: x[0] } }, q)); w.report(); });
+    watching.push(w);
+    return w;
+  }
+  function playNow(v) { try { var pr = v.play(); if (pr && pr.catch) pr.catch(function () {}); } catch (e) {} }
   function playVideo(x) {
     pauseVideos();
     me(x[1]); T.ev("video", { info: { name: x[0] } });
     var b = bubble("practice-q practice-videobox");
-    var v = el("video"); v.controls = true; v.preload = "metadata"; v.playsInline = true; v.setAttribute("playsinline", "");
-    v.poster = VID + x[0] + ".jpg"; v.src = VID + x[0] + ".mp4";
-    var far = 0, sentAt = 0;
-    var w = { v: v, report: function () {
-      if (!v.duration || far <= sentAt + 1) return;
-      sentAt = far; T.ev("video_progress", { ms: Math.round(far * 1000), info: { name: x[0], pct: Math.min(100, Math.round(100 * far / v.duration)) } });
-    } };
-    v.addEventListener("timeupdate", function () { if (v.currentTime > far) far = v.currentTime; });
-    v.addEventListener("ended", function () { far = v.duration || far; T.ev("video_end", { info: { name: x[0] } }); w.report(); });
-    watching.push(w);
-    b.appendChild(v);
+    var w = player(x);
+    b.appendChild(w.v);
     choices([["Another video", function () { pauseVideos(); videoMenu(); }], ["Start practicing", startFromVideos, true]]);
     showTop(b);
-    try { var pr = v.play(); if (pr && pr.catch) pr.catch(function () {}); } catch (e) {}
+    playNow(w.v);
+  }
+  // After a wrong answer to a question that a video explains: a link that opens the video right there, under the link.
+  function videoFor(qid) {
+    var m = QVIDEO[qid]; if (!m) return null;
+    for (var i = 0; i < VIDEOS.length; i++) if (VIDEOS[i][0] === m[0]) return { x: VIDEOS[i], n: i + 1, steps: m[1] };
+    return null;
+  }
+  function videoLink(qid, where, tag) {
+    var f = videoFor(qid); if (!f) return null;
+    var row = el(tag, "practice-qvideo"), btn = el("button", "practice-linkbtn", f.x[1].replace(/^\d+\.\s*/, ""));
+    btn.type = "button";
+    row.appendChild(document.createTextNode("Video: ")); row.appendChild(btn);
+    row.appendChild(document.createTextNode(" (video " + f.n + (f.steps ? ", " + f.steps : "") + ")"));
+    var w = null;
+    btn.onclick = function () {
+      if (w) { if (w.v.paused) { pauseVideos(); playNow(w.v); } else w.v.pause(); return; }
+      pauseVideos();
+      T.ev("video", { qid: qid, info: { name: f.x[0], from: where } });
+      var bb = row.closest(".practice-bubble"); if (bb) bb.classList.add("practice-wide");   // a narrow feedback bubble widens so that the video is readable
+      w = player(f.x, qid); row.appendChild(w.v); playNow(w.v);
+    };
+    return row;
   }
   function load(back) {
     say("Loading the questions...");
@@ -361,6 +400,8 @@
           if (r.url && /^https:\/\//.test(r.url)) { var a = el("a", "", r.text); a.href = r.url; a.target = "_blank"; a.rel = "noopener"; track(a, q.id, "end of set", r.text); li.appendChild(a); }
           else li.appendChild(document.createTextNode(r.text));
         });
+        var vl = videoLink(q.id, "end of set", "div");
+        if (vl) li.appendChild(vl);
         ul.appendChild(li);
       });
       box.appendChild(ul); rb.appendChild(box);
@@ -471,12 +512,16 @@
       bad.appendChild(el("span", "practice-strong", "Your answer is not correct."));
       if (first) {
         bad.appendChild(review(r.review, "Where to look:", q.id, "after a first miss"));
+        var vl = videoLink(q.id, "after a first miss", "li"), ul = bad.querySelector(".practice-review ul");
+        if (vl) { if (ul) ul.appendChild(vl); else { vl = videoLink(q.id, "after a first miss", "div"); vl.className += " practice-review"; bad.appendChild(vl); } }
         // Second try: the same choices, with the wrong one crossed out.
         var again = bubble("practice-q");
-        again.appendChild(el("span", "practice-strong", "Have a look at the slides, then try again. You have one more try."));
+        again.appendChild(el("span", "practice-strong", "Have a look at the slides" + (vl ? " or the video" : "") + ", then try again. You have one more try."));
         again.appendChild(optionsBlock(q, order));
         setBar(true, false); settle(bad);
       } else {
+        var vl2 = videoLink(q.id, "after a second miss", "div");
+        if (vl2) { vl2.className += " practice-review"; bad.appendChild(vl2); }
         say("That was your second try, so this question is now closed. Here is a prompt you can use with your own AI chatbot (ChatGPT / Claude / Gemini / etc.).");
         showPrompt(q, r.review);
         setBar(true, true); settle(bad);

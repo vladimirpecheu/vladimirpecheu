@@ -36,3 +36,9 @@
 
 /* Graph videos inside the chat. */
 .practice-videobox video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: #fff; border: 1px solid var(--rule); }
+
+/* A missed question that a video explains: the link opens the video right under it. */
+#practice102 .practice-linkbtn { appearance: none; border: 0; background: none; color: var(--link); font: inherit; cursor: pointer; padding: 0; text-align: left; text-decoration: underline; text-underline-offset: 0.18em; text-decoration-thickness: 1px; }
+#practice102 .practice-linkbtn:hover { text-decoration-thickness: 2px; }
+.practice-qvideo video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: #fff; border: 1px solid var(--rule); margin: 0.4rem 0 0.2rem; }
+#practice102 .practice-bubble.practice-wide { max-width: 100%; width: 100%; }
