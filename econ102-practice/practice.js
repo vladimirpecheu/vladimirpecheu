@@ -39,6 +39,15 @@
     "ps10-10": ["why-mr-equals-mc", ""]
   };
 
+  // Problem Set 11 practice: new versions of the two questions of Problem Set 11 (the practice for the written part of the final),
+  // with other curves and other numbers. The bot only says whether each answer is correct or not correct, and gives the slides
+  // and the graph videos where the answer is. It cannot check drawings, and it never gives the answers.
+  var PS11_BEFORE = [
+    "These are new versions of the two questions of Problem Set 11, the practice for the written part of the final: the same questions, with other curves and other numbers. Work them out on paper, as you will on the final, then type your answers here.",
+    "Every number can be read on the grid of the graph, or computed from numbers read there.",
+    "I only say whether each answer is correct or not correct. I cannot check what you draw on the graph or what you write. For those parts, and after an answer that is not correct, I tell you where to look in the slides and, when there is one, which graph video explains it. I never give the answers."
+  ];
+
   // An extra sentence for the "Before you start" box, for example to tell students that their answers are recorded. Empty = no sentence.
   var NOTICE = "";
 
@@ -243,7 +252,9 @@
     b.onclick = function () { T.ev("start"); log.textContent = ""; gate(); };
     var v = el("button", "practice-btn primary", "Watch graph videos"); v.type = "button";
     v.onclick = function () { T.ev("videos"); log.textContent = ""; say(VIDEO_INTRO); videoMenu(); };
-    wrap.append(b, v); log.appendChild(wrap);
+    var w = el("button", "practice-btn primary", "Practice Problem Set 11"); w.type = "button";
+    w.onclick = function () { T.ev("ps11"); log.textContent = ""; ps11Start(); };
+    wrap.append(b, v, w); log.appendChild(wrap);
   }
   // The graph videos: one button per video, then the video in the chat with a way back to the list or on to the questions.
   function startFromVideos() { pauseVideos(); T.ev("start"); log.textContent = ""; gate(); }
@@ -287,8 +298,14 @@
     for (var i = 0; i < VIDEOS.length; i++) if (VIDEOS[i][0] === m[0]) return { x: VIDEOS[i], n: i + 1, steps: m[1] };
     return null;
   }
-  function videoLink(qid, where, tag) {
-    var f = videoFor(qid); if (!f) return null;
+  function videoLink(qid, where, tag) { return videoRow(videoFor(qid), qid, where, tag); }
+  // The same link for a video named directly (Problem Set 11 practice).
+  function videoNamed(name) {
+    for (var i = 0; i < VIDEOS.length; i++) if (VIDEOS[i][0] === name) return { x: VIDEOS[i], n: i + 1, steps: "" };
+    return null;
+  }
+  function videoRow(f, qid, where, tag) {
+    if (!f) return null;
     var row = el(tag, "practice-qvideo"), btn = el("button", "practice-linkbtn", f.x[1].replace(/^\d+\.\s*/, ""));
     btn.type = "button";
     row.appendChild(document.createTextNode("Video: ")); row.appendChild(btn);
@@ -346,6 +363,7 @@
     say("Which problem set do you want to practice?");
     var list = [["All problem sets", function () { start("all"); }, true]];
     bank.sets.forEach(function (s) { list.push([s.name + " (" + s.about + ")", function () { start(s.id); }]); });
+    if (bank.ps11 && bank.ps11.length) list.push(["Problem Set 11 (written part of the final: new versions)", function () { T.ev("ps11"); me("Problem Set 11"); ps11Start(true); }]);
     choices(list);
   }
   function reset() {
@@ -520,8 +538,13 @@
         again.appendChild(optionsBlock(q, order));
         setBar(true, false); settle(bad);
       } else {
-        var vl2 = videoLink(q.id, "after a second miss", "div");
-        if (vl2) { vl2.className += " practice-review"; bad.appendChild(vl2); }
+        // A question that a video explains: the slides and the video again, as after the first miss.
+        var vl2 = videoLink(q.id, "after a second miss", "li");
+        if (vl2) {
+          bad.appendChild(review(r.review, "Where to look:", q.id, "after a second miss"));
+          var ul2 = bad.querySelector(".practice-review ul");
+          if (ul2) ul2.appendChild(vl2); else { vl2 = videoLink(q.id, "after a second miss", "div"); vl2.className += " practice-review"; bad.appendChild(vl2); }
+        }
         say("That was your second try, so this question is now closed. Here is a prompt you can use with your own AI chatbot (ChatGPT / Claude / Gemini / etc.).");
         showPrompt(q, r.review);
         setBar(true, true); settle(bad);
@@ -584,6 +607,208 @@
     pre.addEventListener("copy", function () { T.ev("copy", { qid: q.id, info: { how: "by hand" } }); });
     b.append(pre, cp);
     scrollDown();
+  }
+
+  // ---- Problem Set 11 practice. New versions of the two questions of Problem Set 11, with other curves and numbers.
+  // The student types the numbers (and picks the directions); the bot says correct or not correct for each one, nothing more.
+  // For what it cannot check (drawings, the written conclusion) and after a miss, it gives the slides and the graph videos.
+  var ps11List = null, ps11Acked = false, pw = null;
+  function ps11Start(fromMenu) {
+    leave(); setBar(false); current = null; T.started();
+    if (ps11Acked) { ps11Choose(); return; }
+    var b = bubble();
+    b.appendChild(el("span", "practice-strong", "Before you start Problem Set 11"));
+    PS11_BEFORE.forEach(function (t, i) { b.appendChild(el("p", "practice-wpara" + (i ? "" : " first"), t)); });
+    var go = el("button", "practice-btn primary", "Continue"); go.type = "button";
+    go.onclick = function () { go.disabled = true; ps11Acked = true; T.ev("ack", { info: { what: "ps11" } }); ps11Choose(); };
+    var row = el("div", "practice-gate"); row.appendChild(go); b.appendChild(row);
+    if (fromMenu) settle(b); else log.scrollTop = 0;
+  }
+  function ps11Name(P) { return "Question " + P.n + ": " + P.title; }
+  function ps11Choose() {
+    var go = function () {
+      say("Which question of Problem Set 11?");
+      choices(ps11List.map(function (P, i) { return [ps11Name(P), function () { me(ps11Name(P)); ps11New(P); }, i === 0]; }));
+    };
+    if (ps11List) { go(); return; }
+    var w = wait(); w.textContent = "Loading...";
+    api("/api/bank").then(function (b) { w.parentNode.remove(); ps11List = b.ps11 || []; if (!ps11List.length) { say("The Problem Set 11 practice is not open right now."); return; } go(); })
+      .catch(function (e) {
+        T.ev("error", { info: { where: "loading Problem Set 11", code: e && (e.code || e.name) || "" } });
+        w.parentNode.remove(); say(errText(e)); choices([["Try again", function () { ps11Choose(); }, true]]);
+      });
+  }
+  // A version the student has not seen yet in this browser, at random.
+  function ps11Pick(P) {
+    var k = "econ102-ps11-seen-" + P.id, seenV = [];
+    try { seenV = JSON.parse(localStorage.getItem(k) || "[]"); } catch (e) { seenV = []; }
+    if (!Array.isArray(seenV)) seenV = [];
+    var free = []; for (var i = 0; i < P.count; i++) if (seenV.indexOf(i) < 0) free.push(i);
+    if (!free.length) { seenV = []; for (i = 0; i < P.count; i++) free.push(i); }
+    var v = free[Math.floor(Math.random() * free.length)];
+    seenV.push(v); try { localStorage.setItem(k, JSON.stringify(seenV)); } catch (e) {}
+    return v;
+  }
+  function ps11New(P) {
+    leave(); setBar(false);
+    var v = ps11Pick(P), g = gen, w = wait(); w.textContent = "Loading a new version...";
+    api("/api/ps11?p=" + encodeURIComponent(P.id) + "&v=" + v).then(function (d) {
+      if (g !== gen) return;
+      w.parentNode.remove();
+      pw = { P: P, d: d, i: 0, done: 0, right: 0 };
+      T.ev("wnew", { grp: "PS11", mode: "written", qid: "ps11-" + P.id, v: v });
+      var b = bubble("practice-q");
+      b.appendChild(el("span", "practice-tag", "Problem Set 11, question " + d.n + " | version " + (v + 1) + " of " + d.count));
+      b.appendChild(el("span", "practice-strong", "Question " + d.n + ". " + d.title));
+      b.appendChild(el("div", "practice-stem", d.intro));
+      if (d.graph) b.appendChild(graphSvg(d.graph));
+      showTop(b);
+      ps11Part(true);
+    }).catch(function (e) {
+      T.ev("error", { info: { where: "loading a Problem Set 11 version", code: e && (e.code || (e.status ? "http " + e.status : e.name || "no connection")) } });
+      if (g !== gen) return;
+      w.parentNode.remove(); say(errText(e));
+      choices([["Try again", function () { ps11New(P); }, true], ["Back to the start", function () { pw = null; welcome(); }]]);
+    });
+  }
+  // Where to look: the slides, then the graph videos for this part.
+  function ps11Pointers(part, title, qid, where) {
+    var box = review(part.review, title, qid, where), ul = box.querySelector("ul");
+    if (!ul) { ul = el("ul"); box.appendChild(ul); }
+    (part.videos || []).forEach(function (name) { var r = videoRow(videoNamed(name), qid, where, "li"); if (r) ul.appendChild(r); });
+    return box;
+  }
+  function ps11Part(first) {
+    var W = pw; if (!W) return;
+    var part = W.d.parts[W.i];
+    if (!part) { ps11End(); return; }
+    if (part.before) bubble().textContent = part.before;
+    var b = bubble("practice-q practice-wpart");
+    b.appendChild(el("span", "practice-tag", "Question " + W.d.n + ", " + (part.label.indexOf("and") > 0 ? "items " : "item ") + part.label));
+    b.appendChild(el("div", "practice-wtext", part.text));
+    var qid = "ps11-" + W.P.id + "-" + part.id, nextLabel = W.i + 1 < W.d.parts.length ? "Next item" : "Finish this version";
+    var goNext = function () { if (W !== pw) return; W.i++; ps11Part(); };
+    if (part.grade === "none") {
+      T.ev("wpart", { grp: "PS11", mode: "written", qid: qid, v: W.d.v });
+      b.appendChild(el("div", "practice-note", "I cannot check this item: it is a drawing on the graph."));
+      b.appendChild(ps11Pointers(part, "Where to look:", qid, "ps11, item not checked"));
+      if (!first) scrollDown();
+      choices([[nextLabel, goNext, true]]);
+      return;
+    }
+    var form = el("div", "practice-wform"), inputs = {}, pills = {};
+    part.fields.forEach(function (f) {
+      var row = el("label", "practice-wrow"), lab = el("span", "practice-wlab", f.label), inp;
+      if (f.kind === "choice") {
+        inp = el("select");
+        [["", "Choose"]].concat(f.options).forEach(function (o) { var op = el("option", "", o[1]); op.value = o[0]; inp.appendChild(op); });
+      } else {
+        inp = el("input"); inp.type = "text"; inp.autocomplete = "off"; inp.spellcheck = false; inp.placeholder = "number";
+        if (!/negative/.test(f.label)) inp.inputMode = "decimal";   // a phone's number pad has no minus sign
+      }
+      var pill = el("span", "practice-pill");
+      row.append(lab, inp, pill); form.appendChild(row);
+      inputs[f.id] = inp; pills[f.id] = pill;
+    });
+    var btns = el("div", "practice-wbtns");
+    var check = el("button", "practice-btn primary", "Check"); check.type = "button";
+    var nxt = el("button", "practice-btn", nextLabel); nxt.type = "button";
+    btns.append(check, nxt); form.appendChild(btns);
+    b.appendChild(form);
+    var tries = 0, solved = false, shownAt = Date.now(), pointed = false;
+    var doCheck = function () {
+      if (busy || solved || W !== pw) return;
+      var values = {}, any = false;
+      part.fields.forEach(function (f) { values[f.id] = inputs[f.id].value.trim(); if (values[f.id]) any = true; });
+      if (!any) { inputs[part.fields[0].id].focus(); return; }
+      busy = true; check.disabled = true;
+      var g = gen, sent = T.take(), stamp = T.stamp();
+      var a = { n: stamp.n, ct: stamp.ct, try: tries + 1, ms: Date.now() - shownAt };
+      api("/api/ps11check", { p: W.P.id, v: W.d.v, part: part.id, values: values, a: a, log: T.meta(), ev: sent }).then(function (r) {
+        if (g !== gen || W !== pw) return;
+        tries++; shownAt = Date.now();
+        part.fields.forEach(function (f) {
+          var stt = r.fields[f.id];
+          pills[f.id].className = "practice-pill " + (stt === "correct" ? "correct" : stt === "incorrect" ? "incorrect" : "missing");
+          pills[f.id].textContent = stt === "correct" ? "Correct" : stt === "incorrect" ? "Not correct" : stt === "unreadable" ? "Not a number" : "Missing";
+        });
+        if (tries === 1) { W.done++; if (r.ok) W.right++; }
+        var out = bubble(r.ok ? "practice-ok" : "practice-bad");
+        if (r.ok) {
+          solved = true;
+          part.fields.forEach(function (f) { inputs[f.id].disabled = true; });
+          out.appendChild(el("span", "practice-strong", part.fields.length > 1 ? "All correct." : "Correct."));
+          if (part.grade === "mixed") {
+            if (part.note) out.appendChild(el("div", "practice-note", part.note));
+            out.appendChild(ps11Pointers(part, "For the rest, look at:", qid, "ps11, item partly checked"));
+          }
+          nxt.classList.add("primary"); nxt.focus({ preventScroll: true });
+        } else {
+          var wrong = part.fields.filter(function (f) { return r.fields[f.id] !== "correct"; });
+          out.appendChild(el("span", "practice-strong", part.fields.length > 1 ? "Not correct yet: " + wrong.length + " of " + part.fields.length + " answers to redo." : "Not correct."));
+          if (!pointed) { pointed = true; out.appendChild(ps11Pointers(part, "Where to look:", qid, "ps11, after a miss")); }
+          else out.appendChild(el("div", "practice-note", "Change the answers marked Not correct above and check again."));
+          check.disabled = false;
+        }
+        settle(out);
+      }).catch(function (e) {
+        T.giveBack(sent); T.ev("error", { qid: qid, info: { where: "checking Problem Set 11", code: e && (e.name === "AbortError" ? "timeout" : e.code || (e.status ? "http " + e.status : "no connection")) } });
+        if (g !== gen) return;
+        say(errText(e)); check.disabled = false;
+      }).then(function () { if (g === gen) busy = false; });
+    };
+    check.onclick = doCheck;
+    form.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); doCheck(); } });
+    nxt.onclick = function () {
+      if (busy || W !== pw) return;
+      if (!tries) T.ev("skip", { grp: "PS11", mode: "written", qid: qid, v: W.d.v, try: 1, ms: Date.now() - shownAt });
+      check.disabled = true; nxt.disabled = true; part.fields.forEach(function (f) { inputs[f.id].disabled = true; });
+      goNext();
+    };
+    if (!first) scrollDown();
+    inputs[part.fields[0].id].focus({ preventScroll: true });
+  }
+  function ps11End() {
+    var W = pw; if (!W) return;
+    T.ev("finish", { grp: "PS11", mode: "written", qid: "ps11-" + W.P.id, v: W.d.v, info: { done: W.done, right: W.right } });
+    say("That was the last item of this version." + (W.done ? " Items with every answer right on the first check: " + W.right + " of " + W.done + "." : ""));
+    var other = ps11List.filter(function (P) { return P.id !== W.P.id; })[0];
+    var list = [["New version of this question", function () { me("New version of this question"); ps11New(W.P); }, true]];
+    if (other) list.push([ps11Name(other), function () { me(ps11Name(other)); ps11New(other); }]);
+    list.push(["Multiple choice questions", function () { me("Multiple choice questions"); pw = null; if (bank && acked) { log.textContent = ""; begin(false); } else gate(); }]);
+    choices(list);
+  }
+  // The graph of a Problem Set 11 version, drawn from its curves, on a grid like the one of Problem Set 11. No axis titles: labeling them is item 1.
+  function graphSvg(g) {
+    var W = 620, H = 440, L = 40, B = 28, T0 = 14, R = 40, pw2 = W - L - R, ph = H - T0 - B;
+    var X = function (x) { return L + x / g.xmax * pw2; }, Y = function (y) { return T0 + ph - y / g.ymax * ph; };
+    var ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 " + W + " " + H); svg.setAttribute("class", "practice-graph");
+    svg.setAttribute("role", "img"); svg.setAttribute("aria-label", "Graph with the curves " + g.curves.map(function (c) { return c.label; }).join(", "));
+    function add(tag, at, txt) { var e = document.createElementNS(ns, tag); for (var k in at) e.setAttribute(k, at[k]); if (txt != null) e.textContent = txt; svg.appendChild(e); return e; }
+    var x, y;
+    for (x = 0; x <= g.xmax; x += g.minorX) add("line", { x1: X(x), y1: Y(0), x2: X(x), y2: Y(g.ymax), stroke: x % g.xstep ? "#E6E8ED" : "#B9BFCA", "stroke-width": x % g.xstep ? 0.6 : 1 });
+    for (y = 0; y <= g.ymax; y += g.minorY) add("line", { x1: X(0), y1: Y(y), x2: X(g.xmax), y2: Y(y), stroke: y % g.ystep ? "#E6E8ED" : "#B9BFCA", "stroke-width": y % g.ystep ? 0.6 : 1 });
+    add("line", { x1: X(0), y1: Y(0), x2: X(g.xmax), y2: Y(0), stroke: "#1B2233", "stroke-width": 1.6 });
+    add("line", { x1: X(0), y1: Y(0), x2: X(0), y2: Y(g.ymax), stroke: "#1B2233", "stroke-width": 1.6 });
+    for (x = 0; x <= g.xmax; x += g.xstep) add("text", { x: X(x), y: Y(0) + 18, "text-anchor": "middle", "font-size": 13, fill: "#1B2233" }, x);
+    for (y = g.ystep; y <= g.ymax; y += g.ystep) add("text", { x: X(0) - 6, y: Y(y) + 4, "text-anchor": "end", "font-size": 13, fill: "#1B2233" }, y);
+    var labels = [];
+    g.curves.forEach(function (c) {
+      add("polyline", { points: c.pts.map(function (p) { return X(p[0]).toFixed(1) + "," + Y(p[1]).toFixed(1); }).join(" "), fill: "none", stroke: c.color, "stroke-width": 2.4, "stroke-linejoin": "round" });
+      // The name of the curve next to its end, kept inside the picture.
+      var e = c.pts[c.pts.length - 1], lx = X(e[0]) + 5, ly = Y(e[1]) - 7, anchor = "start";
+      if (lx > W - 34) { lx = X(e[0]) - 3; anchor = "end"; ly = Y(e[1]) - 9; }
+      if (e[1] <= 0.01) { lx = X(e[0]) + 5; ly = Y(0) - 7; anchor = "start"; }
+      labels.push({ x: lx, y: Math.max(T0 + 12, Math.min(T0 + ph - 4, ly)), a: anchor, c: c });
+    });
+    // Names that end at the same edge must not overlap: keep them at least 18 pixels apart.
+    labels.sort(function (p, q) { return p.y - q.y; });
+    labels.forEach(function (l, i) {
+      for (var j = 0; j < i; j++) { var o = labels[j]; if (Math.abs(o.x - l.x) < 50 && l.y - o.y < 18) l.y = o.y + 18; }
+    });
+    labels.forEach(function (l) { add("text", { x: l.x, y: l.y, "text-anchor": l.a, "font-size": 15, "font-weight": 700, fill: l.c.color }, l.c.label); });
+    return svg;
   }
 
   // "open": the visitor arrived on this bot's section (through its link on the page, or a direct link).

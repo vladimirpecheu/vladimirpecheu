@@ -42,3 +42,25 @@
 #practice102 .practice-linkbtn:hover { text-decoration-thickness: 2px; }
 .practice-qvideo video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: #fff; border: 1px solid var(--rule); margin: 0.4rem 0 0.2rem; }
 #practice102 .practice-bubble.practice-wide { max-width: 100%; width: 100%; }
+
+/* Problem Set 11 practice: the graph, the items and their answer boxes. */
+#practice102 svg.practice-graph { display: block; width: 100%; max-width: 40rem; height: auto; margin: 0.7rem 0 0.2rem; background: #fff; }
+#practice102 .practice-bubble.practice-wpart { max-width: 100%; width: 100%; box-sizing: border-box; white-space: normal; }
+#practice102 .practice-wtext { margin: 0.2rem 0 0.4rem; }
+#practice102 .practice-wpara { margin: 0.45rem 0 0; white-space: normal; }
+#practice102 .practice-wpara.first { margin-top: 0.2rem; }
+#practice102 .practice-wform { border-top: 1px solid var(--rule); margin-top: 0.5rem; padding-top: 0.5rem; }
+#practice102 .practice-wrow { display: grid; grid-template-columns: minmax(0, 1fr) 10rem 6.5rem; gap: 0.35rem 0.6rem; align-items: center; padding: 0.25rem 0; cursor: default; }
+#practice102 .practice-wlab { font-size: 0.95rem; line-height: 1.35; }
+#practice102 .practice-wrow input, #practice102 .practice-wrow select { font: inherit; font-size: 0.95rem; width: 100%; box-sizing: border-box; padding: 0.3rem 0.45rem; border: 1px solid var(--rule); background: #fff; color: var(--ink); min-height: 2.1rem; }
+#practice102 .practice-wrow input:disabled, #practice102 .practice-wrow select:disabled { background: var(--paper); }
+#practice102 .practice-wrow .practice-pill { margin-left: 0; }
+#practice102 .practice-wbtns { display: flex; flex-wrap: wrap; gap: 0.45rem; margin-top: 0.55rem; }
+#practice102 .practice-pill { font-size: 0.8rem; font-weight: 700; }
+#practice102 .practice-pill.correct { color: #2E7D4F; } #practice102 .practice-pill.incorrect { color: #A3242B; }
+#practice102 .practice-pill.missing { color: var(--muted); }
+@media (max-width: 520px) {
+  #practice102 .practice-wrow { grid-template-columns: minmax(0, 1fr) 6.5rem; }
+  #practice102 .practice-wlab { grid-column: 1 / -1; }
+  #practice102 .practice-wrow .practice-pill { grid-column: 2; }
+}
