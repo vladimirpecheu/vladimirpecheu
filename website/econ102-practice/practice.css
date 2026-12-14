@@ -1,0 +1,66 @@
+/* ECON 102 practice: additions to the shared chat styles in econ333-practice/practice.css (that file must be loaded too). */
+.practice-bar.practice-bar-right { justify-content: flex-end; }
+.practice-bubble.practice-q { max-width: 100%; width: 100%; white-space: normal; }
+.practice-stem { white-space: pre-wrap; }
+/* Questions with a graph are tall: give this chat window more height than the ECON 333 one. */
+/* The chat window leaves room for the strip above it and the button below it, so the whole bot fits on the screen. */
+#practice102 .practice-log { max-height: min(48rem, 85vh); max-height: min(48rem, calc(100svh - 7.5rem)); }
+.practice-q img { max-width: min(100%, 22rem); }
+.practice-options { display: flex; flex-direction: column; gap: 0.4rem; margin-top: 0.7rem; }
+.practice-opt { appearance: none; font: inherit; line-height: 1.4; text-align: left; padding: 0.5rem 0.75rem; border: 1px solid var(--ink); background: #fff; color: var(--ink); cursor: pointer; }
+.practice-opt:hover:not(:disabled) { background: var(--paper); }
+.practice-opt:disabled { cursor: default; opacity: 0.6; }
+.practice-opt.picked { opacity: 1; }
+.practice-opt.wrong { opacity: 0.55; text-decoration: line-through; border-color: #A3242B; color: #A3242B; }
+.practice-opt.right { opacity: 1; border: 2px solid #2E7D4F; color: #2E7D4F; }
+.practice-tablewrap { overflow-x: auto; margin: 0.6rem 0 0.2rem; }
+.practice-table { border-collapse: collapse; font-size: 0.92rem; background: #fff; }
+.practice-table th, .practice-table td { border: 1px solid var(--rule); padding: 0.25rem 0.65rem; text-align: center; }
+.practice-table th { font-weight: 700; }
+.practice-list-row.open .practice-list-s { color: var(--muted); }
+
+/* The top strip (score, Reset) stays hidden until the student has started. */
+#practice102 .practice-status[hidden] { display: none; }
+
+/* Before starting, the box only holds the Start button. */
+#practice102 .practice-welcome { margin: 0 0 0.5rem; }
+
+/* Closed questions in the list: the question is greyed, its status (Correct, Not correct) stays readable. */
+#practice102 .practice-list-row:disabled { opacity: 1; }
+#practice102 .practice-list-row:disabled .practice-list-n, #practice102 .practice-list-row:disabled .practice-list-t { opacity: 0.55; }
+
+/* Reset asks first, in the top strip. */
+#practice102 .practice-confirm { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 1.1rem; width: 100%; }
+#practice102 .practice-confirm[hidden] { display: none; }
+#practice102 .practice-confirm span { flex: 1 1 14rem; color: var(--ink); }
+
+/* Graph videos inside the chat. */
+.practice-videobox video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: #fff; border: 1px solid var(--rule); }
+
+/* A missed question that a video explains: the link opens the video right under it. */
+#practice102 .practice-linkbtn { appearance: none; border: 0; background: none; color: var(--link); font: inherit; cursor: pointer; padding: 0; text-align: left; text-decoration: underline; text-underline-offset: 0.18em; text-decoration-thickness: 1px; }
+#practice102 .practice-linkbtn:hover { text-decoration-thickness: 2px; }
+.practice-qvideo video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: #fff; border: 1px solid var(--rule); margin: 0.4rem 0 0.2rem; }
+#practice102 .practice-bubble.practice-wide { max-width: 100%; width: 100%; }
+
+/* Problem Set 11 practice: the graph, the items and their answer boxes. */
+#practice102 svg.practice-graph { display: block; width: 100%; max-width: 40rem; height: auto; margin: 0.7rem 0 0.2rem; background: #fff; }
+#practice102 .practice-bubble.practice-wpart { max-width: 100%; width: 100%; box-sizing: border-box; white-space: normal; }
+#practice102 .practice-wtext { margin: 0.2rem 0 0.4rem; }
+#practice102 .practice-wpara { margin: 0.45rem 0 0; white-space: normal; }
+#practice102 .practice-wpara.first { margin-top: 0.2rem; }
+#practice102 .practice-wform { border-top: 1px solid var(--rule); margin-top: 0.5rem; padding-top: 0.5rem; }
+#practice102 .practice-wrow { display: grid; grid-template-columns: minmax(0, 1fr) 10rem 6.5rem; gap: 0.35rem 0.6rem; align-items: center; padding: 0.25rem 0; cursor: default; }
+#practice102 .practice-wlab { font-size: 0.95rem; line-height: 1.35; }
+#practice102 .practice-wrow input, #practice102 .practice-wrow select { font: inherit; font-size: 0.95rem; width: 100%; box-sizing: border-box; padding: 0.3rem 0.45rem; border: 1px solid var(--rule); background: #fff; color: var(--ink); min-height: 2.1rem; }
+#practice102 .practice-wrow input:disabled, #practice102 .practice-wrow select:disabled { background: var(--paper); }
+#practice102 .practice-wrow .practice-pill { margin-left: 0; }
+#practice102 .practice-wbtns { display: flex; flex-wrap: wrap; gap: 0.45rem; margin-top: 0.55rem; }
+#practice102 .practice-pill { font-size: 0.8rem; font-weight: 700; }
+#practice102 .practice-pill.correct { color: #2E7D4F; } #practice102 .practice-pill.incorrect { color: #A3242B; }
+#practice102 .practice-pill.missing { color: var(--muted); }
+@media (max-width: 520px) {
+  #practice102 .practice-wrow { grid-template-columns: minmax(0, 1fr) 6.5rem; }
+  #practice102 .practice-wlab { grid-column: 1 / -1; }
+  #practice102 .practice-wrow .practice-pill { grid-column: 2; }
+}
