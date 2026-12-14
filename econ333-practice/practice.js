@@ -89,6 +89,10 @@
   root.append(status, log, bar);
 
   function scrollDown() { log.scrollTop = log.scrollHeight; }
+  // Bring the top of bubble b to the top of the chat window.
+  function showTop(b) { var r = b.parentNode; log.scrollTop += r.getBoundingClientRect().top - log.getBoundingClientRect().top - 8; }
+  // Show the newest messages, but keep the top of bubble b inside the chat window.
+  function settle(b) { scrollDown(); var d = b.parentNode.getBoundingClientRect().top - log.getBoundingClientRect().top - 8; if (d < 0) log.scrollTop += d; }
   function bubble(cls) {
     var row = el("div", "practice-msg"); var b = el("div", "practice-bubble" + (cls ? " " + cls : ""));
     row.appendChild(b); log.appendChild(row); scrollDown(); return b;
@@ -630,15 +634,15 @@
       .then(function (d) {
         if (g !== gen) return;
         w.parentNode.remove();
-        wv = { P: P, d: d, i: 0, done: 0, right: 0 };
+        // The graph is drawn once and moves down with the student: it always sits right above the part being answered.
+        wv = { P: P, d: d, i: 0, done: 0, right: 0, gEl: d.graph ? graph(d.graph) : null };
         T.ev("wnew", { grp: P.id.toUpperCase(), mode: "written", v: v });
         var b = bubble();
         b.appendChild(el("span", "practice-tag", "Problem " + (P.id === "w1" ? 1 : 2) + ", version " + (v + 1) + " of " + P.count));
         b.appendChild(el("span", "practice-strong", d.title + " (" + d.points + " points)"));
         b.appendChild(document.createTextNode(d.intro));
-        if (d.graph) b.appendChild(graph(d.graph));
-        scrollDown();
         showPart();
+        showTop(b);
       })
       .catch(function (e) {
         T.ev("error", { info: { where: "loading a written question", code: e && (e.code || (e.status ? "http " + e.status : "no connection")) } });
@@ -651,9 +655,11 @@
     var W = wv; if (!W) return;
     var part = W.d.parts[W.i];
     if (!part) { endVersion(); return; }
-    if (part.before) rich(bubble(), part.before);
+    var pre = part.before ? rich(bubble(), part.before) : null;
     var b = bubble("practice-wpart");
     b.appendChild(el("span", "practice-tag", "Part " + part.label + ", " + part.pts + (part.pts === 1 ? " point" : " points")));
+    if (W.gEl) b.appendChild(W.gEl);
+    var first = W.i === 0;
     b.appendChild(rich(el("div", "practice-wtext"), part.text));
     var qid = W.P.id + "-" + part.id, nextLabel = W.i + 1 < W.d.parts.length ? "Next part" : "Finish this version";
     var goNext = function () { if (W !== wv) return; W.i++; showPart(); };
@@ -663,8 +669,8 @@
       n.appendChild(el("strong", "", "I cannot grade this part."));
       b.appendChild(n);
       b.appendChild(review(part.review, "You will find the answer in:", qid, "written, part not graded"));
-      scrollDown();
       choices([[nextLabel, goNext, true]]);
+      if (!first) showTop(pre || b);
       return;
     }
     // Number boxes, one per number asked.
@@ -722,7 +728,7 @@
           else out.appendChild(el("div", "practice-note", "Change the numbers marked Not correct above and check again."));
           check.disabled = false;
         }
-        scrollDown();
+        settle(b);   // the verdict comes into view, but the part and its graph never leave the top of the window
       }).catch(function (e) {
         T.giveBack(sent); T.ev("error", { qid: qid, info: { where: "checking a written question", code: e && (e.code || (e.status ? "http " + e.status : "no connection")) } });
         if (g !== gen) return;
@@ -737,7 +743,7 @@
       check.disabled = true; nxt.disabled = true; part.fields.forEach(function (f) { inputs[f.id].disabled = true; });
       goNext();
     };
-    scrollDown();
+    if (!first) showTop(pre || b);
     inputs[part.fields[0].id].focus({ preventScroll: true });
   }
   function endVersion() {

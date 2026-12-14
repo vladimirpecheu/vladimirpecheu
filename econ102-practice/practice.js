@@ -655,15 +655,15 @@
     api("/api/ps11?p=" + encodeURIComponent(P.id) + "&v=" + v).then(function (d) {
       if (g !== gen) return;
       w.parentNode.remove();
-      pw = { P: P, d: d, i: 0, done: 0, right: 0 };
+      // The graph is drawn once and moves down with the student: it always sits right above the item being answered.
+      pw = { P: P, d: d, i: 0, done: 0, right: 0, gEl: d.graph ? graphSvg(d.graph) : null };
       T.ev("wnew", { grp: "PS11", mode: "written", qid: "ps11-" + P.id, v: v });
       var b = bubble("practice-q");
       b.appendChild(el("span", "practice-tag", "Problem Set 11, question " + d.n + " | version " + (v + 1) + " of " + d.count));
       b.appendChild(el("span", "practice-strong", "Question " + d.n + ". " + d.title));
       b.appendChild(el("div", "practice-stem", d.intro));
-      if (d.graph) b.appendChild(graphSvg(d.graph));
-      showTop(b);
       ps11Part(true);
+      showTop(b);
     }).catch(function (e) {
       T.ev("error", { info: { where: "loading a Problem Set 11 version", code: e && (e.code || (e.status ? "http " + e.status : e.name || "no connection")) } });
       if (g !== gen) return;
@@ -682,9 +682,11 @@
     var W = pw; if (!W) return;
     var part = W.d.parts[W.i];
     if (!part) { ps11End(); return; }
-    if (part.before) bubble().textContent = part.before;
+    var pre = null;
+    if (part.before) { pre = bubble(); pre.textContent = part.before; }
     var b = bubble("practice-q practice-wpart");
     b.appendChild(el("span", "practice-tag", "Question " + W.d.n + ", " + (part.label.indexOf("and") > 0 ? "items " : "item ") + part.label));
+    if (W.gEl) b.appendChild(W.gEl);
     b.appendChild(el("div", "practice-wtext", part.text));
     var qid = "ps11-" + W.P.id + "-" + part.id, nextLabel = W.i + 1 < W.d.parts.length ? "Next item" : "Finish this version";
     var goNext = function () { if (W !== pw) return; W.i++; ps11Part(); };
@@ -692,8 +694,8 @@
       T.ev("wpart", { grp: "PS11", mode: "written", qid: qid, v: W.d.v });
       b.appendChild(el("div", "practice-note", "I cannot check this item: it is a drawing on the graph."));
       b.appendChild(ps11Pointers(part, "Where to look:", qid, "ps11, item not checked"));
-      if (!first) scrollDown();
       choices([[nextLabel, goNext, true]]);
+      if (!first) showTop(pre || b);
       return;
     }
     var form = el("div", "practice-wform"), inputs = {}, pills = {};
@@ -750,7 +752,7 @@
           else out.appendChild(el("div", "practice-note", "Change the answers marked Not correct above and check again."));
           check.disabled = false;
         }
-        settle(out);
+        settle(b);   // the verdict comes into view, but the item and its graph never leave the top of the window
       }).catch(function (e) {
         T.giveBack(sent); T.ev("error", { qid: qid, info: { where: "checking Problem Set 11", code: e && (e.name === "AbortError" ? "timeout" : e.code || (e.status ? "http " + e.status : "no connection")) } });
         if (g !== gen) return;
@@ -765,7 +767,7 @@
       check.disabled = true; nxt.disabled = true; part.fields.forEach(function (f) { inputs[f.id].disabled = true; });
       goNext();
     };
-    if (!first) scrollDown();
+    if (!first) showTop(pre || b);
     inputs[part.fields[0].id].focus({ preventScroll: true });
   }
   function ps11End() {
