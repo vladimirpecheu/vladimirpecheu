@@ -190,9 +190,17 @@
     var wrap = el("div", "practice-choices");
     var b = el("button", "practice-btn primary", "Start practicing"); b.type = "button";
     b.onclick = function () { T.ev("start"); log.textContent = ""; gate(); };
-    wrap.appendChild(b); log.appendChild(wrap);
+    // The written questions straight from the first screen (as the Problem Set 11 practice of ECON 102). Their own "Before you start" comes first;
+    // the acknowledgment about the multiple choice questions is asked only if the student goes to the MCQ later.
+    var w = el("button", "practice-btn primary", "Practice written questions for the final"); w.type = "button";
+    w.onclick = function () { T.ev("start", { info: { what: "written" } }); log.textContent = ""; login(store("econ333pw") || "", writtenFirst); };
+    wrap.append(b, w); log.appendChild(wrap);
   }
-  function login(pw) {
+  function writtenFirst() {
+    if (bank && bank.written && bank.written.length) { writtenStart(); return; }
+    say("The written questions are not open right now."); menu();
+  }
+  function login(pw, after) {
     if (busy) return;
     password = pw || ""; busy = true;
     log.textContent = ""; say("Loading the questions...");
@@ -203,6 +211,7 @@
       qNum = {}; qTotal = {};
       (bank.mcq || []).forEach(function (q) { qTotal[q.ch] = (qTotal[q.ch] || 0) + 1; qNum[q.id] = qTotal[q.ch]; rollVariant(q); });
       log.textContent = ""; setBar(null); status.style.display = ""; menuBtn.hidden = false;
+      if (after) { after(); return; }
       say(INTRO);
       menu();
     }).catch(function (e) {
@@ -214,12 +223,13 @@
         setBar("login");
       } else {
         say("Cannot reach the server. Try again in a minute.");
-        choices([["Try again", function () { login(password); }, true]]);
+        choices([["Try again", function () { login(password, after); }, true]]);
       }
     }).then(function () { busy = false; });
   }
 
-  function gate() {
+  // after: what to do once the box is ticked, when the questions are already loaded (a student who started with the written questions).
+  function gate(after) {
     setBar(null);
     var b = bubble(), shown = Date.now();
     b.appendChild(el("span", "practice-strong", "Before you start"));
@@ -232,7 +242,7 @@
       if (!box.checked) return;
       box.disabled = true; go.disabled = true;
       acked = true; T.ev("ack", { ms: Date.now() - shown });
-      login(store("econ333pw") || "");
+      if (after && bank) after(); else login(store("econ333pw") || "");
     };
     var row = el("div", "practice-gate"); row.append(label, go); b.appendChild(row);
   }
@@ -299,7 +309,7 @@
     leave(); setBar(null); current = null; pick = false;
     say("What do you want to practice?");
     var hasWritten = !!(bank && bank.written && bank.written.length);
-    choices([["MCQ", function () { pickChapter("mcq"); }, true], ["Written Questions", function () { writtenStart(); }, true, !hasWritten]]);
+    choices([["MCQ", function () { if (acked) pickChapter("mcq"); else { me("MCQ"); gate(function () { say(INTRO); pickChapter("mcq", true); }); } }, true], ["Written Questions", function () { writtenStart(); }, true, !hasWritten]]);
   }
   // Reset: back to a clean start (empty conversation, score at zero, MCQ / Written Questions menu).
   function reset() {
@@ -315,9 +325,9 @@
   }
   menuBtn.onclick = function () { reset(); };
 
-  function pickChapter(m) {
+  function pickChapter(m, quiet) {
     mode = m;
-    me(m === "mcq" ? "MCQ" : "Written Questions");
+    if (!quiet) me(m === "mcq" ? "MCQ" : "Written Questions");
     var items = m === "mcq" ? bank.mcq : bank.exercises;
     var chs = items.map(function (x) { return x.ch; }).filter(function (c, i, a) { return a.indexOf(c) === i; });
     if (chs.length === 1) { start(String(chs[0]), true); return; }
